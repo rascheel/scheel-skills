@@ -94,7 +94,7 @@ exactly. The policy:
   toolchain or install layout. Once a recipe fights the plugin, changes to the plugin are
   what break it, so spell the build out instead.
 - **Use `dump` for prebuilt files.**
-- Plugins differ between bases: check with `snapcraft list-plugins --base <base>`.
+- Plugins differ between bases: check with `snapcraft plugins --base <base>` (snapcraft 9 renamed `list-plugins`).
 
 ### nil Plugin
 
@@ -158,7 +158,7 @@ parts:
 
 ### Language Plugins
 
-Use these when the project builds the ecosystem's standard way (see "Choosing a plugin"). They handle toolchain setup, environment variables and install paths, and pick up plugin fixes without recipe changes.
+Use these when the project builds the ecosystem's standard way (see "Choosing a plugin"). They handle environment variables and install paths, and pick up plugin fixes without recipe changes. Some don't install their toolchain: `go`, `meson`, `dotnet`, `maven` and `gradle` need it in `build-snaps` or `build-packages` (the analysis records it in `build.build_snaps`/`build_packages`).
 
 **go:**
 ```yaml
@@ -167,7 +167,7 @@ parts:
     plugin: go
     source: .
     build-snaps:
-      - go/1.22/stable
+      - go/latest/stable   # the go plugin doesn't install Go itself
 ```
 
 **python:**

@@ -118,8 +118,8 @@ Each entry lists: the interface name, what it grants, detection signals, and whe
 
 | Interface | Grants | Detection signals | Connect |
 |-----------|--------|-------------------|---------|
-| `system-observe` | Read-only `/proc`, `/sys`, full process list | `ps aux`, `top`, `htop`, system monitoring agents | MC |
-| `hardware-observe` | Read hardware info from `/sys`, `/proc`; `lspci`, `lsusb`, `lshw`, `sensors` | `dmidecode`, hardware inventory, sensor reads, `hwinfo` | MC |
+| `system-observe` | Process list and system status: other processes' `/proc/<pid>`, `/proc/{stat,vmstat,diskstats,softirqs,modules,…}` | `ps aux`, `top`, `htop`, system monitoring agents | MC |
+| `hardware-observe` | Hardware info: `/sys/{block,bus,class,devices,firmware}`, `/proc/interrupts`, `/proc/bus/pci`, `/proc/bus/input/devices`, udev data; `lspci`, `lsusb`, `lscpu`, `sensors` | `dmidecode`, hardware inventory, sensor reads, `hwinfo`, IRQ statistics | MC |
 | `log-observe` | Read `/var/log`, `journalctl`, set kernel log rate-limiting | Log readers, monitoring agents, syslog access | MC |
 | `mount-observe` | Read-only mount table and quota info | `df`, `/proc/mounts` reads, filesystem monitoring | MC |
 | `process-control` | `kill()`, `setpriority()` on any process | Process management tools, `nice`, `renice`, task managers | MC |
@@ -131,6 +131,11 @@ Each entry lists: the interface name, what it grants, detection signals, and whe
 | `hostname-control` | Read/write system hostname | `hostnamectl set-hostname` | MC |
 | `locale-control` | Read/write system locale | `localectl` | MC |
 | `timezone-control` | Read/write timezone | `timedatectl set-timezone` | MC |
+
+> **For a specific path, check which interface's policy lists it** rather than guessing from
+> a row: search snapd's `interfaces/builtin/*.go`, or an installed profile under
+> `/var/lib/snapd/apparmor/profiles/`. A profile contains every connected interface's rules,
+> so read the `# Description:` comment above the matching line to see which one it belongs to.
 
 > **Correction note:** `system-observe`, `hardware-observe`, `log-observe`, `mount-observe` are all **manual connect** — the Snapcraft docs list them as "no". They do not auto-connect.
 

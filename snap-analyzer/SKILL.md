@@ -8,7 +8,7 @@ description: >
 license: "Apache-2.0"
 metadata:
   author: "Canonical"
-  version: "1.9.1"
+  version: "1.9.2"
   summary: "Scans a codebase and writes snap-analysis.json — a structured packaging specification consumed by snapcraft-author, including target_arch for cross-arch builds."
   tags:
     - snap
@@ -179,8 +179,26 @@ Set `grade: stable` for production-ready apps, `devel` for work-in-progress.
    `$CRAFT_PART_INSTALL`. (`craftctl default` does nothing under `nil`.)
 4. **Use `dump`** only for prebuilt binaries or files that need no build step (scripts,
    assets).
-5. **Check the plugin exists for the base:** `snapcraft list-plugins --base <snap.base>`.
+5. **Check the plugin exists for the base:** `snapcraft plugins --base <snap.base>` (snapcraft 9 renamed `list-plugins`).
    If it isn't listed, use `nil` and say so in the reason.
+6. **Supply the toolchain the plugin expects.** Some plugins install nothing themselves
+   and fail if the tool is missing (craft-parts plugin docs):
+
+   | Plugin | Record |
+   |---|---|
+   | `go` | `build.build_snaps: ["go/latest/stable"]` (newer Go builds older `go.mod` versions), or the `go/<x.y>/stable` track if the project pins a toolchain |
+   | `meson` | `meson` and `ninja-build` in `build.build_packages` |
+   | `dotnet` | the `dotnet-sdk` snap in `build.build_snaps` |
+   | `maven`, `gradle` | a JDK (`openjdk-<n>-jdk-headless`) in `build.build_packages`, plus `maven`/`gradle` unless the project ships its wrapper (`mvnw`, `gradlew`) |
+   | `npm` | `npm-include-node: true` and `npm-node-version` in `build.plugin_config`, or Node from another source |
+
+   `rust`, `make`, `autotools`, `cmake` and the Python plugins bring what they need.
+7. **Carry the upstream build's flags.** When upstream's build passes something the
+   plugin's default build doesn't (a Makefile's `-ldflags -X main.version=…`, a feature
+   flag, a `CGO_ENABLED=0`), record it in `build.build_environment` as the plugin's own
+   variable, for example `{"GOFLAGS": "-ldflags=-X=main.version=$SNAPCRAFT_PROJECT_VERSION"}`.
+   snapcraft exports the project version as `$SNAPCRAFT_PROJECT_VERSION` before the part's
+   environment, so the version stays in one place. Name the upstream source in `notes[]`.
 
 **Always record `build.plugin_reason`**: the plugin, then the fact that decided it.
 - "go plugin: standard module layout, plain go build"
@@ -200,7 +218,7 @@ them to `$CRAFT_PART_INSTALL/usr/share/doc/<snap-name>/`, and say so in `notes[]
 
 | Build | Step (confirm the tool's current usage before relying on it) |
 |---|---|
-| Go | `go run github.com/google/go-licenses/v2@latest save ./... --save_path="$CRAFT_PART_INSTALL/usr/share/doc/<snap-name>/third-party"` |
+| Go | `install -Dm644 LICENSE "$CRAFT_PART_INSTALL/usr/share/doc/<snap-name>/LICENSE"` (the project's own license file), then `go run github.com/google/go-licenses/v2@v2.0.1 save ./... --ignore <module path from go.mod> --save_path="$CRAFT_PART_INSTALL/usr/share/doc/<snap-name>/third-party"`. The `--ignore` skips the project's own module, whose license is shipped directly: go-licenses fails the build on license text it can't classify. Keep that failure for third-party modules: a dependency whose license can't be identified needs a person to look at it |
 | Rust | `cargo install --locked --features cli cargo-about --root "$CRAFT_PART_BUILD/.tools"`, then `PATH="$CRAFT_PART_BUILD/.tools/bin:$PATH" cargo about init` (only if `about.toml` is absent) and `… cargo about generate about.hbs > "$CRAFT_PART_INSTALL/usr/share/doc/<snap-name>/third-party-licenses.html"` |
 | Bundled JS | `npx --yes license-checker --production --csv --out "$CRAFT_PART_INSTALL/usr/share/doc/<snap-name>/third-party-licenses.csv"` (unmaintained since 2024; prefer the bundler's own license plugin if the project has one) |
 
@@ -315,6 +333,8 @@ Write the file to the project-scoped `/tmp` path (`/tmp/snap-analysis-$(basename
     "plugin_reason": "<plugin: the fact that decided it>",
     "plugin_config": {},
     "build_packages": [],
+    "build_snaps": [],
+    "build_environment": {},
     "stage_packages": [],
     "override_build_extra": null
   },
@@ -366,7 +386,8 @@ Write the file to the project-scoped `/tmp` path (`/tmp/snap-analysis-$(basename
   so snapd's defaults apply. Name the source in `notes[]`
 - `apps[].command` for a command app: the binary, or a wrapper that ends in
   `exec "$SNAP/<path>/<binary>" "$@"`. Never hardcode a path or flag the user chooses per
-  run; describe any wrapper in `notes[]`
+  run; describe any wrapper in `notes[]`. A service app's `command` is different: it copies
+  the upstream unit's `ExecStart`, flags included
 - `apps[].plugs`: declare `home` / `removable-media` only on apps that can reach
   user-chosen paths
 - `apps[].plugs`: list only interface names, not full plug definitions
@@ -374,6 +395,8 @@ Write the file to the project-scoped `/tmp` path (`/tmp/snap-analysis-$(basename
 - `build.override_build_extra`: steps after the plugin's default build, or, with `nil`, the
   whole build
 - `build.plugin_config`: plugin-specific keys (e.g. `{"go-importpath": "..."}` for the go plugin)
+- `build.build_snaps`: build-time snaps, mainly the toolchain the plugin expects (Step 3, item 6). Prefer `build_packages` for anything else
+- `build.build_environment`: variables for the part's build (Step 3, item 7); values may reference `$SNAPCRAFT_PROJECT_VERSION`
 - `layouts`: only include when the app hardcodes paths outside of snap-writable locations
 - `hooks`: empty array `[]` when no hooks are needed; must contain `configure` whenever
   `config_options` is non-empty

@@ -17,7 +17,9 @@ The living definition of the two JSON files the `snap-builder` sub-agents exchan
   optional `build.plugin_reason`: the plugin chosen and the fact that decided it. Schema
   **1.6** = schema 1.5 **plus** the optional `apps[].service`: snapcraft's own service keys
   (`restart-condition`, `stop-timeout`, `timer`, …) taken from upstream units, valid only
-  on service apps, with snapcraft's enums and duration format (no hours).
+  on service apps, with snapcraft's enums and duration format (no hours). Also the optional
+  `build.build_snaps` (the toolchain a plugin expects) and `build.build_environment`
+  (upstream build flags, as a string map).
 - `snap-validation-results.schema.json` — written by `snap-validator`, read by
   `snapcraft-author` (patch mode) and `snap-builder`. Schema **1.1** = schema 1.0 **plus**
   the optional fields `diagnostics`, `oci_mode`, `devmode_pass`, `devmode_notes`,

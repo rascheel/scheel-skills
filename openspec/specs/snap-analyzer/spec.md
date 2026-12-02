@@ -51,7 +51,7 @@ The skill SHALL record the snapcraft language plugin for the project's build sys
 - **THEN** `build.plugin` is `nil`, `build.override_build_extra` holds the full build, and `build.plugin_reason` names the toolchain as the reason
 
 #### Scenario: Plugin missing for the base
-- **WHEN** the matching plugin is not listed by `snapcraft list-plugins --base <snap.base>`
+- **WHEN** the matching plugin is not listed by `snapcraft plugins --base <snap.base>`
 - **THEN** `build.plugin` is `nil` and `build.plugin_reason` says the plugin isn't available for that base
 
 ### Requirement: Interface mapping
@@ -220,3 +220,18 @@ When `snap.target_os` is `ubuntu-core`, the skill SHALL add a `notes[]` entry fo
 #### Scenario: Audio on an Ubuntu Core device
 - **WHEN** an `ubuntu-core` app plugs `audio-playback`
 - **THEN** `notes[]` says a sound-server snap must provide the slot and be in the model
+
+### Requirement: Toolchain and build flags are recorded
+When the chosen plugin doesn't install its own toolchain (`go`, `meson`, `dotnet`, `maven`, `gradle`, and `npm` without `npm-include-node`), the skill SHALL record it in `build.build_snaps` or `build.build_packages`. When upstream's build passes flags the plugin's default build doesn't, the skill SHALL record them in `build.build_environment`, referencing `$SNAPCRAFT_PROJECT_VERSION` instead of repeating the version.
+
+#### Scenario: Go module
+- **WHEN** `build.plugin` is `go`
+- **THEN** `build.build_snaps` contains `go/latest/stable` or a pinned `go/<x.y>/stable` track
+
+#### Scenario: Version stamped by the Makefile
+- **WHEN** the Makefile builds with `-ldflags "-X main.version=$(VERSION)"`
+- **THEN** `build.build_environment` has `GOFLAGS` set to `-ldflags=-X=main.version=$SNAPCRAFT_PROJECT_VERSION`
+
+#### Scenario: Project's own license with go-licenses
+- **WHEN** the Go license step runs
+- **THEN** it ships the project's own license file directly, skips the project's module with `--ignore`, and uses a pinned go-licenses version

@@ -94,7 +94,7 @@ Signals that force `nil`:
 - [ ] A vendored or pinned compiler/runtime the plugin can't select?
 - [ ] Several languages or build systems in one build?
 - [ ] Most installed files must be moved after install?
-- [ ] The plugin isn't listed by `snapcraft list-plugins --base <base>`?
+- [ ] The plugin isn't listed by `snapcraft plugins --base <base>` (snapcraft 9 renamed `list-plugins`)?
 
 None of these → the language plugin. Record the deciding fact in `build.plugin_reason`.
 

@@ -49,7 +49,7 @@ def _validate_with_jsonschema(instance, schema):
 
 def _fallback_check(instance, schema, path="$"):
     """Minimal draft-07 subset: required, type, enum, const, pattern, if/then, allOf,
-    nested properties/items, additionalProperties: false, contains and minItems.
+    nested properties/items, additionalProperties (false or a schema), contains and minItems.
 
     Not a full validator — it catches the structural breakages this gate cares about
     (missing required keys, wrong scalar types, bad enum values) without a dependency.
@@ -92,6 +92,11 @@ def _fallback_check(instance, schema, path="$"):
             for key in instance:
                 if key not in schema.get("properties", {}):
                     errors.append(f"{path}: unexpected key '{key}'")
+        elif isinstance(schema.get("additionalProperties"), dict):
+            extra = schema["additionalProperties"]
+            for key, value in instance.items():
+                if key not in schema.get("properties", {}):
+                    errors += _fallback_check(value, extra, f"{path}.{key}")
         for req in schema.get("required", []):
             if req not in instance:
                 errors.append(f"{path}: missing required key '{req}'")
@@ -207,6 +212,8 @@ def main():
              "invalid analysis (service, duration in hours)", False),
             (os.path.join(bad, "snap-analysis.service-on-command-app.json"), analysis_schema,
              "invalid analysis (service on a command app)", False),
+            (os.path.join(bad, "snap-analysis.build-environment-not-string.json"), analysis_schema,
+             "invalid analysis (build_environment value not a string)", False),
         ]
     if args.analysis:
         checks.append((args.analysis, analysis_schema, f"analysis ({args.analysis})", True))

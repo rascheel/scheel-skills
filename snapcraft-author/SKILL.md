@@ -8,7 +8,7 @@ description: >
 license: "Apache-2.0"
 metadata:
   author: "Canonical"
-  version: "2.7.3"
+  version: "2.7.4"
   summary: "Reads snap-analysis.json and generates snapcraft.yaml, hooks, and a packaging guide, then builds the snap; renders OCI recipes when the analysis has an oci key."
   tags:
     - snap
@@ -79,6 +79,8 @@ do not re-inspect the source code. The fields are:
 | `build.plugin_reason` | Why that plugin: surface it in the report |
 | `build.plugin_config` | Plugin-specific keys to merge into the `parts` entry |
 | `build.build_packages` / `build.stage_packages` | Dependency lists |
+| `build.build_snaps` | `build-snaps:` on the part (usually the plugin's toolchain, such as `go/latest/stable`) |
+| `build.build_environment` | `build-environment:` on the part, one `- KEY: "value"` entry per key, values verbatim (`$SNAPCRAFT_PROJECT_VERSION` expands at build time) |
 | `build.override_build_extra` | Extra shell commands to append after `craftctl default` (null if none) |
 | `apps[]` | Each app/daemon: name, command, daemon type, plugs, environment, extensions, and for services `service` (snapcraft service keys, rendered as-is) |
 | `hooks[]` | Hook names to generate |
@@ -123,6 +125,9 @@ Translate every field from `snap-analysis.json` — do not leave placeholder com
 - If `build.override_build_extra` is non-null, emit an `override-build` that starts with
   `craftctl default` followed by the extra commands.
 - Merge `build.plugin_config` keys directly into the part's YAML fields.
+- Render `build.build_snaps` as `build-snaps:` and `build.build_environment` as
+  `build-environment:`. Don't add a toolchain or build flag the analysis doesn't list; if
+  the build fails because one is missing, report that the analysis should record it.
 - Emit `apps[].environment` entries only when the environment map is non-empty.
 - Copy every key in `apps[].service` onto that app exactly as recorded (they are
   snapcraft's own key names and values). Add no other service keys: absent means snapd's
@@ -453,7 +458,7 @@ After the build succeeds, summarize in the chat:
 - For daemons: use `daemon: simple` (stays in foreground) or `daemon: forking` (calls fork/daemonizes)
 - Layouts (`layout:`) are the right tool when an app hardcodes paths like `/etc/myapp` or `/var/lib/myapp`
 - Stage packages go in `stage-packages` on the part; build-time-only packages go in `build-packages`
-- **Prefer `build-packages`/`stage-packages` over `build-snaps`/`stage-snaps`** — automatic CVE reporting works correctly only when dependencies come from `stage-packages` (combined with `SNAPCRAFT_BUILD_INFO=1`). Use `build-snaps`/`stage-snaps` only when a dependency is unavailable as a Debian package or must come from a specific snap (e.g., a snap SDK or a content-sharing snap provider)
+- **Prefer `build-packages`/`stage-packages` over `build-snaps`/`stage-snaps`**, except for what the analysis lists in `build.build_snaps` (a plugin's toolchain) — automatic CVE reporting works correctly only when dependencies come from `stage-packages` (combined with `SNAPCRAFT_BUILD_INFO=1`). Use `build-snaps`/`stage-snaps` only when a dependency is unavailable as a Debian package or must come from a specific snap (e.g., a snap SDK or a content-sharing snap provider)
 
 ## Resources
 

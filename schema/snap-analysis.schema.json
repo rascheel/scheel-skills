@@ -105,6 +105,16 @@
         },
         "plugin_config": { "type": "object" },
         "build_packages": { "type": "array", "items": { "type": "string" } },
+        "build_snaps": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "Build-time snaps, mainly the toolchain a plugin expects but doesn't install (go/latest/stable for the go plugin)."
+        },
+        "build_environment": {
+          "type": "object",
+          "additionalProperties": { "type": "string" },
+          "description": "Variables for the part's build, rendered as build-environment, e.g. {\"GOFLAGS\": \"-ldflags=-X=main.version=$SNAPCRAFT_PROJECT_VERSION\"}."
+        },
         "stage_packages": { "type": "array", "items": { "type": "string" } },
         "override_build_extra": { "type": ["string", "null"] }
       }

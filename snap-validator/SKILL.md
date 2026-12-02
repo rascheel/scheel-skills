@@ -8,7 +8,7 @@ description: >
 license: "Apache-2.0"
 metadata:
   author: "Canonical"
-  version: "1.6.1"
+  version: "1.6.2"
   summary: "Runs a snap in LXD: reports denials, devmode, store-review interfaces, and arch-aware test env; OCI reproducibility — never patches yaml."
   tags:
     - snap
@@ -85,7 +85,12 @@ or `configure` under `hooks:` in `snapcraft.yaml`).
 From the parsed output, split apps into two lists:
 
 - **CLI apps** — entries where `daemon` is `null`
-- **Daemons** — entries where `daemon` is `simple`, `forking`, or `notify`
+- **Daemons** — entries with any `daemon` value (`simple`, `forking`, `oneshot`, `notify`,
+  `dbus`)
+
+Run every app as `snap run <snap-name>.<app>`. That works for an app named like its snap
+too, whose `/snap/bin` command is plain `<snap-name>` (there is no `<snap-name>.<snap-name>`
+command).
 
 ---
 
@@ -123,7 +128,7 @@ check that the host's kernel log is readable (membership in `adm` or `systemd-jo
 If it isn't, add a `denial-log-unreadable` diagnostic and stop: a scan that can't see
 denials would report a blocked snap as clean.
 
-**Check the default profile** (`lxc profile show default`): it must give the container a
+**Check the default profile** (`lxc profile show local:default`): it must give the container a
 network device and must not mount host directories. Otherwise launch with
 `--no-profiles -s <storage-pool> -n <bridge>` (for example `-s default -n lxdbr0`).
 
@@ -167,7 +172,8 @@ snap install --dangerous --devmode /root/<snap-file>.snap
 snap start <snap-name>.<app> 2>/dev/null || true
 snap logs -f <snap-name>.<app> &   # watch briefly
 # For CLI apps (always bounded, so a GUI app waiting for a display can't hang the run):
-timeout 20 <snap-name>.<app> --help 2>&1 | head -20 || true
+out=$(timeout 20 snap run <snap-name>.<app> --help 2>&1); rc=$?   # the app's own exit status
+printf '%s\n' "$out" | head -20; echo "exit: $rc"   # 124 = timed out
 ```
 
 > **Ubuntu Core graphical snaps** (analysis `snap.target_os: ubuntu-core` and an app with
@@ -238,7 +244,7 @@ those, dropping the container's own system denials. Note the host time before ea
 T=$(date '+%Y-%m-%d %H:%M:%S')    # host time
 
 # Run the app (bounded; an Ubuntu Core graphical app waits for Wayland — see Step 2.5)
-lxc exec snap-test-env -- timeout 20 <snap-name>.<app-name>
+lxc exec snap-test-env -- timeout 20 snap run <snap-name>.<app-name>
 sleep 2
 
 # Raw denials: AppArmor (apparmor="DENIED") and seccomp (audit type=1326)
@@ -252,16 +258,19 @@ printf '%s\n' "$DENIALS" | lxc exec snap-test-env -- timeout 30 snappy-debug
 
 **The kernel rate-limits these messages** (about 10 per 5 s without auditd), and the
 container's own services produce denials too, so a run can lose some. The kernel says so
-later, in a `kauditd_printk_skb: N callbacks suppressed` line. Wait at least 10 s between
-runs. If that line appears after `$T`, or an app's run comes back empty while the app
+later, in a `kauditd_printk_skb: N callbacks suppressed` line. A new container's own
+services are noisiest just after boot, so wait about 30 s after setup before the first run,
+and at least 10 s between runs. If that line appears after `$T`, or an app's run comes back empty while the app
 reported a permission error, run it again and merge the results. Never treat a run with
-suppressed messages as clean.
+suppressed messages as clean. Rerun an app at most twice; if every run had suppressed
+messages, say in the summary (§5.2) that this app's denial check is incomplete.
 
 ### 3.2 Daemons
 
 ```bash
 T=$(date '+%Y-%m-%d %H:%M:%S')    # host time
-lxc exec snap-test-env -- snap start <snap-name>.<app-name>
+# restart, not start: the service started at install, before §3.0 connected its plugs
+lxc exec snap-test-env -- snap restart <snap-name>.<app-name>
 sleep 30   # let the service run
 lxc exec snap-test-env -- journalctl -u snap.<snap-name>.<app-name> --since "-1min" --no-pager | tail -50
 # Then collect denials and suggestions exactly as in §3.1, using the same host $T
