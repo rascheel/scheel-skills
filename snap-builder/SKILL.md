@@ -9,7 +9,7 @@ description: >
 license: "Apache-2.0"
 metadata:
   author: "Canonical"
-  version: "2.2.4"
+  version: "2.3.0"
   summary: "End-to-end snap pipeline for source or OCI input: delegates analysis, packaging, validation, and iterative patching to focused sub-agents."
   tags:
     - snap
@@ -25,6 +25,29 @@ metadata:
 Runs the full snap packaging pipeline by delegating each phase to a focused sub-agent.
 Each sub-agent works with minimal context, communicates through files on disk, and exits
 when its phase is done. This skill manages control flow and the patch loop.
+
+## How to delegate
+
+Every step below that hands work to a skill ("Delegate to: `<skill>`", and the build-fix
+hand-off in step 3.3) works the same way:
+
+1. **Spawn a fresh subagent for that step.** Don't reuse one across phases: each stage
+   should start clean and know only what its brief says.
+2. **Brief it with this template.** The first line names the skill, so the subagent
+   doesn't have to guess:
+
+   > Load the `<skill>` skill and follow it for this task. Do only what that skill
+   > describes, and write only the files it owns.
+   > Context: `<the bullets listed under that step>`
+   > When done, reply with one short paragraph: what you wrote (paths), whether it
+   > succeeded, and anything the skill says to report. Don't paste file contents.
+
+3. **Check the result on disk,** not just the reply: the step's "Wait until …" file must
+   exist (and, for JSON, parse) before you continue.
+
+**If you can't spawn subagents or load skills by name** (some agents can't), run the
+step yourself: read that skill's `SKILL.md` from its install directory, follow it for
+this step only, and keep to the same files and outputs.
 
 ---
 
@@ -176,7 +199,7 @@ rm -f snap-validation-results.json
 **Delegate to: `snap-analyzer` (source path) or `snap-oci-analyzer` (OCI path)** — chosen
 by Phase 0.1.
 
-Provide this context to the sub-agent:
+Brief the subagent (see **How to delegate**) with this context:
 - Run from the current working directory (project root)
 - Goal: write the analysis to `$ANALYSIS_FILE` (`/tmp/snap-analysis-$(basename "$PWD").json`)
 - **OCI path:** also pass the input (Docker Hub URL / image reference / tarball path, or
@@ -235,7 +258,7 @@ On the **OCI path**, ask about the target OS only, because the scaffold's base i
 
 **Delegate to: `snapcraft-author`**
 
-Provide this context to the sub-agent:
+Brief the subagent (see **How to delegate**) with this context:
 - The analysis is at `$ANALYSIS_FILE` (`/tmp/snap-analysis-$(basename "$PWD").json`)
 - No `snap-validation-results.json` is present (initial packaging mode — Step 2a)
 - Goal: write `snap/snapcraft.yaml`, `snap/hooks/*`, `SNAP_PACKAGING.md`, and produce a
@@ -266,7 +289,7 @@ rm -f snap-validation-results.json
 
 ### 3.2 Delegate to: `snap-validator`
 
-Provide this context to the sub-agent:
+Brief the subagent (see **How to delegate**) with this context:
 - The `.snap` file in the project root is the target
 - `snap/snapcraft.yaml` is available for reference
 - **`$ANALYSIS_FILE` is available** (`/tmp/snap-analysis-$(basename "$PWD").json`) — pass it
@@ -302,7 +325,7 @@ Read `snap-validation-results.json`, and branch on the *kind* of result:
 
 ### 3.4 Delegate to: `snapcraft-author` (patch mode)
 
-Provide this context to the sub-agent:
+Brief the subagent (see **How to delegate**) with this context:
 - `snap-validation-results.json` is present with `"clean": false`
 - Goal: patch `snap/snapcraft.yaml` with the suggested interfaces/layouts (Step 2b), then
   rebuild the snap (Step 3), producing a new `.snap` file
@@ -320,8 +343,8 @@ iterations, tracked separately from the other two counters.
 
 ### 3.5.1 Delegate to: `snap-validator` (reproducibility check)
 
-Provide the same context as Phase 3.2 and instruct it to run the **rootfs reproducibility
-check** (its Step 3.5): re-extract from `oci.reproducibility_baseline`, `diff -rq`, and
+Brief a fresh subagent (see **How to delegate**) with the same context as Phase 3.2, and
+tell it to run the **rootfs reproducibility check** (its Step 3.5): re-extract from `oci.reproducibility_baseline`, `diff -rq`, and
 populate the `reproducibility` block in `snap-validation-results.json`. It reports only.
 
 ### 3.5.2 Check the diff
