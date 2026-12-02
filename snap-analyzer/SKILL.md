@@ -12,7 +12,7 @@ description: >
 license: "Apache-2.0"
 metadata:
   author: "Canonical"
-  version: "1.7.0"
+  version: "1.8.0"
   summary: "Scans a codebase and writes snap-analysis.json — a structured packaging specification consumed by snapcraft-author, including target_arch for cross-arch builds."
   tags:
     - snap
@@ -278,7 +278,7 @@ Write the file to the project-scoped `/tmp` path (`/tmp/snap-analysis-$(basename
 
 ```json
 {
-  "schema_version": "1.5",
+  "schema_version": "1.6",
   "project": {
     "name": "<snap-name>",
     "version": "<version>",
@@ -310,7 +310,8 @@ Write the file to the project-scoped `/tmp` path (`/tmp/snap-analysis-$(basename
       "daemon": null,
       "plugs": ["<interface-name>"],
       "environment": {},
-      "extensions": []
+      "extensions": [],
+      "service": { "<snapcraft service key>": "<value from the upstream unit>" }
     }
   ],
   "hooks": ["<hook-name>"],
@@ -345,6 +346,9 @@ Write the file to the project-scoped `/tmp` path (`/tmp/snap-analysis-$(basename
   apps. Follow checklist §4a: a command app by default, a service app only for a real
   signal. When both apply, name the command app after the binary and the service app
   `daemon`
+- `apps[].service`: service apps only, and only the keys an upstream unit, timer, socket
+  or documented behavior states (checklist §4b table). Omit it when upstream states none,
+  so snapd's defaults apply. Name the source in `notes[]`
 - `apps[].command` for a command app: the binary, or a wrapper that ends in
   `exec "$SNAP/<path>/<binary>" "$@"`. Never hardcode a path or flag the user chooses per
   run; describe any wrapper in `notes[]`
@@ -374,7 +378,7 @@ Write the file to the project-scoped `/tmp` path (`/tmp/snap-analysis-$(basename
   from Step 1b. Never set a `build-base` (the analysis has no such field, and snapcraft
   only accepts one with `base: bare`)
 - `apps[].extensions`: from Step 4. On `ubuntu-core`, only `gpu`
-- `schema_version`: always `"1.5"`, whichever optional fields are populated
+- `schema_version`: always `"1.6"`, whichever optional fields are populated
 
 Before reporting, check:
 - `snap.base` and `snap.target_os` are set, each with a reason;
@@ -400,7 +404,7 @@ user and the `snapcraft-author` skill know where it is):
 - **Language / plugin** chosen, with `build.plugin_reason`
 - **Extensions** per app, or "none" (and why, on `ubuntu-core`)
 - **Apps** — each app's type (command or service) and the upstream usage or service
-  signal behind it
+  signal behind it, plus any `service` settings and the unit they came from
 - **Confinement** chosen and why (especially if classic)
 - **Interfaces** listed — which auto-connect and which require `snap connect`
 - **Hooks** identified and why

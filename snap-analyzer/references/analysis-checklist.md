@@ -168,6 +168,27 @@ A "web server" or "file server" that users run on a directory they choose is a c
 - [ ] Does it have a `--daemon` / `--no-daemon` / `--foreground` flag? (A `--daemon` flag means it *can* fork; it is not a signal to add a service.)
 - [ ] Does the app's default config need changes to run in a snap (for example absolute paths outside writable areas)? → The `install` hook seeds a corrected config to `$SNAP_COMMON`, and the daemon's wrapper or command points at it so the user can edit it freely after install. A port below 1024 needs changing only when the process is non-root when it binds (see the `network-bind` note in `snap-interfaces-catalog.md`); if you pick a different port anyway, for example to avoid clashing with a host service, record why in `notes[]`.
 - [ ] Does the app (or a wrapper or sourced helper) call `snapctl get`, or does the plan seed options with `snapctl set`? Plan a `snapctl get` wrapper only for a service app that §4a justified, and record why in `notes[]`; never add snap options to give a plain command a fixed configuration. → Record each option in top-level `config_options[]` with its key, type (record `true`/`false` flags as `boolean`), default, and whether a running daemon must restart to pick up a change (`restart_required`). Any recorded option requires the `configure` hook; any non-null default requires the `install` hook.
+- [ ] Is there an upstream unit (`*.service`, `*.timer`, `*.socket`) or documented service behavior? → Record **only what it states** in `apps[].service`, using the table below. Name the source file in `notes[]`. Leave everything else unset so snapd's defaults apply.
+
+| Upstream (systemd) | `apps[].service` key | Conversion |
+|---|---|---|
+| `Restart=` | `restart-condition` | Same names; `no` → `never` |
+| `RestartSec=` | `restart-delay` | Duration (below) |
+| `KillSignal=` / `KillMode=` | `stop-mode` | `KillMode=process` + `KillSignal=SIGINT` → `sigint`; `KillSignal=SIGINT` alone → `sigint-all`; `KillMode=process` alone → `sigterm`. Only TERM, HUP, USR1, USR2 and INT exist; drop any other signal and note it |
+| `TimeoutStopSec=` / `TimeoutStartSec=` | `stop-timeout` / `start-timeout` | Duration |
+| `WatchdogSec=` (with `Type=notify`) | `watchdog-timeout` | Duration |
+| `SuccessExitStatus=` | `success-exit-status` | Numbers only (1–255); drop signal names |
+| `ExecStop=` / `ExecReload=` / `ExecStopPost=` | `stop-command` / `reload-command` / `post-stop-command` | Rewrite the path to where the binary lives in the snap (`bin/app reload`), as for `command` |
+| `After=` / `Before=` naming **another service in this snap** | `after` / `before` | Use the snap's app names; ignore host units (`network.target`) |
+| `.timer` `OnCalendar=` | `timer` (on a `oneshot` service) | `daily` → `00:00`; `weekly` → `mon,00:00`; `hourly` → `00:00-24:00/24`; `*-*-* 02:30` → `02:30`. `OnBootSec=`/`OnUnitActiveSec=` have no snapd equivalent: note them |
+| `.socket` `ListenStream=` | `sockets: {<name>: {listen-stream: …}}` | Paths go under `$SNAP_DATA` or `$SNAP_COMMON` |
+| `Type=dbus` + `BusName=` | `bus-name` (and `daemon: dbus`) | Also needs a `dbus` slot |
+| Off until enabled (docs say "enable with …") | `install-mode: disable` | Prefer this to a hook that stops the service |
+| Must keep running across refreshes (long jobs, active sessions) | `refresh-mode: endure` | Only with a stated reason; otherwise leave unset |
+
+**Durations** use snapd's format: `<n>` followed by `ns`, `us`, `ms`, `s` or `m`, up to five
+parts, and **no hours**. systemd `90` → `90s`, `1min 30s` → `1m30s`, `1h` → `60m`,
+`infinity` → leave unset. The contract schema rejects anything else.
 
 ---
 

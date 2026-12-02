@@ -17,8 +17,8 @@ description: >
 license: "Apache-2.0"
 metadata:
   author: "Canonical"
-  version: "1.1.3"
-  summary: "Analyzes OCI/Docker container input and writes snap-analysis.json (schema 1.5, with an oci block) — the packaging spec consumed by snapcraft-author."
+  version: "1.1.4"
+  summary: "Analyzes OCI/Docker container input and writes snap-analysis.json (schema 1.6, with an oci block) — the packaging spec consumed by snapcraft-author."
   tags:
     - snap
     - snapcraft
@@ -461,7 +461,7 @@ snapcraft-author from these facts.
 
 Write to `$ANALYSIS_FILE` (`/tmp/snap-analysis-$(basename "$PWD").json`), **not** the
 project root. Reuse the existing schema fields exactly as `snap-analyzer` does, and add
-the optional top-level `oci` block. Set `schema_version` to `"1.5"`, the current
+the optional top-level `oci` block. Set `schema_version` to `"1.6"`, the current
 analysis version. Record snap options only in `oci.config_options[]`; never write the
 top-level `config_options[]`, which is for source builds.
 
@@ -481,6 +481,11 @@ top-level `config_options[]`, which is for source builds.
   docker-to-snap"`.
 - `apps[].command` → the `docker-to-snap`-generated wrapper (e.g. `bin/library_wrapper.sh`
   or a `usr/bin/` path per Phase 1c).
+- `apps[].service.stop-mode` → for a service app, from `config.json`'s `StopSignal`:
+  `SIGTERM`/`SIGHUP`/`SIGUSR1`/`SIGUSR2`/`SIGINT` → `sigterm`/`sighup`/`sigusr1`/`sigusr2`/`sigint`
+  (Docker signals only PID 1, which is what the plain mode does). Leave it unset when
+  `StopSignal` is absent; for any other signal (for example
+  `SIGQUIT`), leave it unset and say in `notes[]` that snapd has no such mode.
 - `apps[].daemon` → `null` for run-to-completion apps, `"simple"`/`"forking"` for daemons,
   per the Phase 0c classification.
 - `hooks[]` → include `configure` whenever Phase 4c yields any config option (snapd rejects

@@ -16,7 +16,7 @@ description: >
 license: "Apache-2.0"
 metadata:
   author: "Canonical"
-  version: "2.6.0"
+  version: "2.7.0"
   summary: "Reads snap-analysis.json and generates snapcraft.yaml, hooks, and a packaging guide, then builds the snap; renders OCI recipes when the analysis has an oci key."
   tags:
     - snap
@@ -77,7 +77,7 @@ do not re-inspect the source code. The fields are:
 
 | Field | Meaning |
 |---|---|
-| `schema_version` | `"1.0"`, `"1.1"` (may carry an `oci` block), `"1.2"` (may carry a top-level `target_arch`), `"1.3"` (may carry a top-level `config_options`), or `"1.4"` (may carry `snap.base_reason`, `snap.target_os`, `snap.target_os_reason` and `apps[].extensions`), or `"1.5"` (may carry `build.plugin_reason`) |
+| `schema_version` | `"1.0"`, `"1.1"` (may carry an `oci` block), `"1.2"` (may carry a top-level `target_arch`), `"1.3"` (may carry a top-level `config_options`), or `"1.4"` (may carry `snap.base_reason`, `snap.target_os`, `snap.target_os_reason` and `apps[].extensions`), or `"1.5"` (may carry `build.plugin_reason`), or `"1.6"` (may carry `apps[].service`) |
 | `project.*` | Snap name, version, summary, description, license, grade |
 | `snap.base` | The base to render, as-is. Source analyses choose it (existing manifest → project evidence → `core26`); in OCI mode it mirrors the scaffold's own `base:` (currently `core26`), which is preserved — if the two ever differ, the scaffold wins |
 | `snap.base_reason` | Why that base: surface it in the report and SNAP_PACKAGING.md |
@@ -88,7 +88,7 @@ do not re-inspect the source code. The fields are:
 | `build.plugin_config` | Plugin-specific keys to merge into the `parts` entry |
 | `build.build_packages` / `build.stage_packages` | Dependency lists |
 | `build.override_build_extra` | Extra shell commands to append after `craftctl default` (null if none) |
-| `apps[]` | Each app/daemon: name, command, daemon type, plugs, environment, extensions |
+| `apps[]` | Each app/daemon: name, command, daemon type, plugs, environment, extensions, and for services `service` (snapcraft service keys, rendered as-is) |
 | `hooks[]` | Hook names to generate |
 | `layouts` | Path remapping entries |
 | `interfaces[].auto_connected` | Drives whether a `snap connect` command appears in SNAP_PACKAGING.md |
@@ -132,6 +132,10 @@ Translate every field from `snap-analysis.json` — do not leave placeholder com
   `craftctl default` followed by the extra commands.
 - Merge `build.plugin_config` keys directly into the part's YAML fields.
 - Emit `apps[].environment` entries only when the environment map is non-empty.
+- Copy every key in `apps[].service` onto that app exactly as recorded (they are
+  snapcraft's own key names and values). Add no other service keys: absent means snapd's
+  default. Command paths in `stop-command`, `reload-command` and `post-stop-command`
+  are relative to `$SNAP`, like `command`.
 - `base:` is `snap.base`, verbatim. Never add `build-base:` (snapcraft accepts it only with
   `base: bare`).
 - Emit `extensions:` for an app exactly as `apps[].extensions` lists it, and omit the key

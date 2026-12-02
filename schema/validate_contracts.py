@@ -2,7 +2,7 @@
 """
 validate_contracts.py — LXD-free contract gate for the snap-builder pipeline.
 
-Validates snap-analysis.json (schema 1.0 through 1.5) and snap-validation-results.json
+Validates snap-analysis.json (schema 1.0 through 1.6) and snap-validation-results.json
 (schema 1.0 through 1.2) against the documented shapes. It is the living definition of the "additive, optional-field" promise
 between snap-analyzer / snap-oci-analyzer, snapcraft-author, and snap-validator.
 
@@ -27,6 +27,7 @@ built-in structural checker so the gate runs in CI/pre-commit with no extra deps
 import argparse
 import json
 import os
+import re
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -47,8 +48,8 @@ def _validate_with_jsonschema(instance, schema):
 
 
 def _fallback_check(instance, schema, path="$"):
-    """Minimal draft-07 subset: required, type, enum, const, if/then, allOf, nested
-    properties/items, contains and minItems.
+    """Minimal draft-07 subset: required, type, enum, const, pattern, if/then, allOf,
+    nested properties/items, additionalProperties: false, contains and minItems.
 
     Not a full validator — it catches the structural breakages this gate cares about
     (missing required keys, wrong scalar types, bad enum values) without a dependency.
@@ -83,7 +84,14 @@ def _fallback_check(instance, schema, path="$"):
     ):
         errors.append(f"{path}: expected {schema['const']!r}, got {instance!r}")
 
+    if "pattern" in schema and isinstance(instance, str) and not re.search(schema["pattern"], instance):
+        errors.append(f"{path}: {instance!r} does not match pattern {schema['pattern']!r}")
+
     if isinstance(instance, dict):
+        if schema.get("additionalProperties") is False:
+            for key in instance:
+                if key not in schema.get("properties", {}):
+                    errors.append(f"{path}: unexpected key '{key}'")
         for req in schema.get("required", []):
             if req not in instance:
                 errors.append(f"{path}: missing required key '{req}'")
@@ -193,6 +201,12 @@ def main():
              "invalid analysis (ubuntu-core, classic confinement)", False),
             (os.path.join(bad, "snap-analysis.ubuntu-core-extension.json"), analysis_schema,
              "invalid analysis (ubuntu-core, desktop extension)", False),
+            (os.path.join(bad, "snap-analysis.service-unknown-key.json"), analysis_schema,
+             "invalid analysis (service, unknown key)", False),
+            (os.path.join(bad, "snap-analysis.service-hours-duration.json"), analysis_schema,
+             "invalid analysis (service, duration in hours)", False),
+            (os.path.join(bad, "snap-analysis.service-on-command-app.json"), analysis_schema,
+             "invalid analysis (service on a command app)", False),
         ]
     if args.analysis:
         checks.append((args.analysis, analysis_schema, f"analysis ({args.analysis})", True))

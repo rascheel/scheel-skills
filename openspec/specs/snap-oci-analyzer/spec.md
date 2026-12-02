@@ -84,7 +84,7 @@ When two or more snaps must share a writable directory, the skill SHALL record p
 - **THEN** `oci.content_interfaces` is empty
 
 ### Requirement: OCI analysis shape
-The analysis SHALL have `schema_version: "1.5"`, `snap.base` equal to the `docker-to-snap` scaffold's `base:` with `snap.base_reason` naming the scaffold, `snap.target_os` taken from snap-builder (or `ubuntu` when none is passed) with its reason, `snap.confinement: strict`, and `build.plugin: dump` with a local `rootfs/` source and a `build.plugin_reason` naming the extracted rootfs. Snap options SHALL go only in `oci.config_options[]`. `oci.reproducibility_baseline` MUST always hold the tarball path and exact extraction command. Classic confinement MUST NOT be chosen unless the user insists, and then only via `snap-analyzer`'s classic warning flow. When `snap.target_os` is `ubuntu-core`, no app SHALL list an extension other than `gpu`.
+The analysis SHALL have `schema_version: "1.6"`, `snap.base` equal to the `docker-to-snap` scaffold's `base:` with `snap.base_reason` naming the scaffold, `snap.target_os` taken from snap-builder (or `ubuntu` when none is passed) with its reason, `snap.confinement: strict`, and `build.plugin: dump` with a local `rootfs/` source and a `build.plugin_reason` naming the extracted rootfs. Snap options SHALL go only in `oci.config_options[]`. `oci.reproducibility_baseline` MUST always hold the tarball path and exact extraction command. Classic confinement MUST NOT be chosen unless the user insists, and then only via `snap-analyzer`'s classic warning flow. When `snap.target_os` is `ubuntu-core`, no app SHALL list an extension other than `gpu`. When the image config sets `StopSignal` to a signal snapd supports (`SIGTERM`, `SIGHUP`, `SIGUSR1`, `SIGUSR2`, `SIGINT`), the service app's `service.stop-mode` SHALL be the matching lower-case value (for example `sigint`).
 
 #### Scenario: Scaffold uses core26
 - **WHEN** the `docker-to-snap` scaffold declares `base: core26`
@@ -96,11 +96,15 @@ The analysis SHALL have `schema_version: "1.5"`, `snap.base` equal to the `docke
 
 #### Scenario: Current schema version
 - **WHEN** the analysis is written
-- **THEN** its `schema_version` is `"1.5"`, it has no top-level `config_options`, and `build.plugin_reason` is set
+- **THEN** its `schema_version` is `"1.6"`, it has no top-level `config_options`, and `build.plugin_reason` is set
 
 #### Scenario: Image for an Ubuntu Core device
 - **WHEN** snap-builder passes target OS `ubuntu-core`
 - **THEN** the analysis records `snap.target_os: ubuntu-core` and keeps the scaffold's base
+
+#### Scenario: Image sets a stop signal
+- **WHEN** the image config has `StopSignal: SIGQUIT` for a service entrypoint
+- **THEN** `service.stop-mode` is not set, because snapd has no `sigquit` mode, and `notes[]` says the signal was dropped
 
 ### Requirement: Chat report
 After writing the analysis, the skill SHALL report the full `/tmp` path, input type, target architecture, command path, interfaces (auto-connected and manual), counts and kinds of overrides, content interfaces, config options, non-root-user and glibc facts, and unmappable paths.

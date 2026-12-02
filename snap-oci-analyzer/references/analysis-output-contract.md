@@ -5,7 +5,7 @@ machine-validated contract is `../../schema/snap-analysis.schema.json`.
 
 ```json
 {
-  "schema_version": "1.5",
+  "schema_version": "1.6",
   "project": { "name": "...", "version": "...", "summary": "...", "description": "...", "license": null, "grade": "stable | devel" },
   "snap": { "base": "<scaffold base:, currently core26>", "base_reason": "docker-to-snap scaffold", "target_os": "ubuntu | ubuntu-core", "target_os_reason": "<user chose it | default: snap-builder passed no target>", "confinement": "strict", "classic_reason": null },
   "build": { "plugin": "dump", "plugin_reason": "dump: packages the rootfs extracted by docker-to-snap", "plugin_config": { "source": "<rootfs_path>", "source-type": "local" }, "build_packages": [], "stage_packages": [], "override_build_extra": null },

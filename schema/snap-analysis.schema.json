@@ -2,7 +2,7 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "https://canonical.com/snap-builder/snap-analysis.schema.json",
   "title": "snap-analysis.json",
-  "description": "Hand-off contract written by snap-analyzer (source) or snap-oci-analyzer (OCI) and consumed by snapcraft-author. Schema 1.1 is additive over 1.0: the only new element is the optional top-level 'oci' block. Schema 1.2 is additive over 1.1: adds the optional top-level 'target_arch' field for cross-architecture source builds (OCI analyses keep using 'oci.target_arch' instead). Schema 1.3 is additive over 1.2: adds the optional top-level 'config_options' array for snap options in source builds (OCI analyses keep using 'oci.config_options' instead). Any analysis that records a snap option, top-level or under 'oci', must list 'configure' in 'hooks', because snapd rejects 'snap set' on a snap without a configure hook. Schema 1.4 is additive over 1.3: adds the optional 'snap.base_reason', 'snap.target_os' and 'snap.target_os_reason' fields and the optional 'apps[].extensions' array. An analysis whose 'snap.target_os' is 'ubuntu-core' must use strict confinement, and its apps may list no extension other than 'gpu'; an analysis without 'snap.target_os' is treated as 'ubuntu'. Schema 1.5 is additive over 1.4: adds the optional 'build.plugin_reason' field. Producers always write the current version.",
+  "description": "Hand-off contract written by snap-analyzer (source) or snap-oci-analyzer (OCI) and consumed by snapcraft-author. Schema 1.1 is additive over 1.0: the only new element is the optional top-level 'oci' block. Schema 1.2 is additive over 1.1: adds the optional top-level 'target_arch' field for cross-architecture source builds (OCI analyses keep using 'oci.target_arch' instead). Schema 1.3 is additive over 1.2: adds the optional top-level 'config_options' array for snap options in source builds (OCI analyses keep using 'oci.config_options' instead). Any analysis that records a snap option, top-level or under 'oci', must list 'configure' in 'hooks', because snapd rejects 'snap set' on a snap without a configure hook. Schema 1.4 is additive over 1.3: adds the optional 'snap.base_reason', 'snap.target_os' and 'snap.target_os_reason' fields and the optional 'apps[].extensions' array. An analysis whose 'snap.target_os' is 'ubuntu-core' must use strict confinement, and its apps may list no extension other than 'gpu'; an analysis without 'snap.target_os' is treated as 'ubuntu'. Schema 1.5 is additive over 1.4: adds the optional 'build.plugin_reason' field. Schema 1.6 is additive over 1.5: adds the optional 'apps[].service' object, holding snapcraft's own service keys and valid only on service apps. Producers always write the current version.",
   "type": "object",
   "required": ["schema_version", "project", "snap", "build", "apps", "hooks", "layouts", "interfaces", "notes"],
   "allOf": [
@@ -60,7 +60,7 @@
     }
   ],
   "properties": {
-    "schema_version": { "enum": ["1.0", "1.1", "1.2", "1.3", "1.4", "1.5"] },
+    "schema_version": { "enum": ["1.0", "1.1", "1.2", "1.3", "1.4", "1.5", "1.6"] },
     "project": {
       "type": "object",
       "required": ["name", "version", "summary", "description", "grade"],
@@ -114,6 +114,8 @@
       "items": {
         "type": "object",
         "required": ["name", "command"],
+        "if": { "required": ["service"] },
+        "then": { "required": ["daemon"], "properties": { "daemon": { "type": "string" } } },
         "properties": {
           "name": { "type": "string" },
           "command": { "type": "string" },
@@ -124,6 +126,31 @@
             "type": "array",
             "items": { "type": "string" },
             "description": "Snapcraft extensions the app uses. Absent or [] means none. On 'ubuntu-core' only 'gpu' is allowed."
+          },
+          "service": {
+            "type": "object",
+            "description": "snapcraft's app service keys, spelled and valued as snapcraft accepts them, taken from upstream units. Only on apps whose 'daemon' is set.",
+            "additionalProperties": false,
+            "properties": {
+              "install-mode": { "enum": ["enable", "disable"] },
+              "refresh-mode": { "enum": ["endure", "restart", "ignore-running"] },
+              "restart-condition": { "enum": ["on-success", "on-failure", "on-abnormal", "on-abort", "on-watchdog", "always", "never"] },
+              "restart-delay": { "type": "string", "pattern": "^([0-9]+(ns|us|ms|s|m)){1,5}$" },
+              "stop-mode": { "enum": ["sigterm", "sigterm-all", "sighup", "sighup-all", "sigusr1", "sigusr1-all", "sigusr2", "sigusr2-all", "sigint", "sigint-all"] },
+              "stop-timeout": { "type": "string", "pattern": "^([0-9]+(ns|us|ms|s|m)){1,5}$" },
+              "start-timeout": { "type": "string", "pattern": "^([0-9]+(ns|us|ms|s|m)){1,5}$" },
+              "watchdog-timeout": { "type": "string", "pattern": "^([0-9]+(ns|us|ms|s|m)){1,5}$" },
+              "success-exit-status": { "type": "array", "items": { "type": "integer" } },
+              "stop-command": { "type": "string" },
+              "reload-command": { "type": "string" },
+              "post-stop-command": { "type": "string" },
+              "timer": { "type": "string" },
+              "before": { "type": "array", "items": { "type": "string" } },
+              "after": { "type": "array", "items": { "type": "string" } },
+              "sockets": { "type": "object" },
+              "activates-on": { "type": "array", "items": { "type": "string" } },
+              "bus-name": { "type": "string" }
+            }
           }
         }
       }

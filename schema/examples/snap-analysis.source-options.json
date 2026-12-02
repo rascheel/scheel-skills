@@ -1,5 +1,5 @@
 {
-  "schema_version": "1.5",
+  "schema_version": "1.6",
   "target_arch": null,
   "project": {
     "name": "simple-server",
@@ -24,7 +24,8 @@
     "override_build_extra": null
   },
   "apps": [
-    { "name": "daemon", "command": "bin/simple-server", "daemon": "simple", "plugs": ["network-bind"], "environment": {} }
+    { "name": "daemon", "command": "bin/simple-server", "daemon": "simple", "plugs": ["network-bind"], "environment": {},
+      "service": { "restart-condition": "on-failure", "restart-delay": "5s", "stop-timeout": "30s" } }
   ],
   "hooks": ["install", "configure"],
   "layouts": {},

@@ -1,5 +1,5 @@
 {
-  "schema_version": "1.5",
+  "schema_version": "1.6",
   "target_arch": null,
   "project": {
     "name": "kiosk-mastermind",

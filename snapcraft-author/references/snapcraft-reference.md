@@ -206,6 +206,45 @@ parts:
 
 ---
 
+### Build mechanics
+
+**Pin every remote source**, or the build isn't reproducible:
+
+| Source | Pin with |
+|---|---|
+| git | `source-tag: v1.2.3` (or `source-commit: <sha>`); `source-depth: 1` for speed; `source-submodules: []` to skip submodules |
+| tarball / zip / deb | `source-checksum: sha256/<hash>` |
+| subdirectory of a repo | `source-subdir: path/in/repo` (keeps `source:` at the repo root) |
+
+**Other part keys:**
+- `build-environment:` sets variables for the plugin's build without replacing its build
+  step, which is how a standard build stays on its plugin (`- CGO_ENABLED: "0"`,
+  `- GOFLAGS: "-trimpath"`).
+- `override-stage:` runs after `stage`, like `override-build` and `override-prime`
+  (start with `craftctl default`).
+- `package-repositories:` (top level) adds an apt repository or PPA for `build-packages`
+  and `stage-packages`: `- {type: apt, ppa: owner/name}`, or a `url` with its `key-id`.
+
+**Version from the source,** instead of a fixed `version:`:
+
+```yaml
+adopt-info: my-app
+parts:
+  my-app:
+    override-pull: |
+      craftctl default
+      craftctl set version="$(git describe --tags --always)"
+```
+
+**`assumes` is mostly automatic.** snapcraft adds `command-chain` when any app or hook uses
+one, and `snapd2.74` for `success-exit-status`. Add other entries only for snapd features
+the snap needs that snapcraft doesn't infer.
+
+**Leave out:**
+- `epoch:`, unless the snap's data format changes incompatibly and there's a migration
+  plan. Users can't refresh across epochs without a revision that reads both formats.
+- `components:`, which isn't generally available yet.
+
 ## Layouts
 
 Use layouts when an app hardcodes paths that are inaccessible under strict confinement.

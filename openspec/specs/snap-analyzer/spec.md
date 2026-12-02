@@ -73,15 +73,15 @@ The skill SHALL list a hook in `hooks[]` only for a real lifecycle need (first-r
 - **THEN** `hooks[]` contains `configure`, and the analysis passes `schema/validate_contracts.py`
 
 ### Requirement: Target architecture
-The skill SHALL set top-level `target_arch` to `null` unless a non-host architecture is requested by the caller or the user. When one is requested, it MUST record one of the allowed architecture names. In every case `schema_version` SHALL be the current analysis version, `"1.5"`.
+The skill SHALL set top-level `target_arch` to `null` unless a non-host architecture is requested by the caller or the user. When one is requested, it MUST record one of the allowed architecture names. In every case `schema_version` SHALL be the current analysis version, `"1.6"`.
 
 #### Scenario: Cross-architecture request
 - **WHEN** snap-builder passes target architecture `arm64`
-- **THEN** the analysis has `target_arch: "arm64"` and `schema_version: "1.5"`
+- **THEN** the analysis has `target_arch: "arm64"` and `schema_version: "1.6"`
 
 #### Scenario: No architecture requested
 - **WHEN** no target architecture is given
-- **THEN** the analysis has `target_arch: null` and `schema_version: "1.5"`
+- **THEN** the analysis has `target_arch: null` and `schema_version: "1.6"`
 
 ### Requirement: Chat report
 After writing the analysis, the skill SHALL report its full `/tmp` path along with the chosen base and target OS with their reasons, plugin, confinement, extensions, interfaces (split into auto-connected and manual), hooks, snap options, layouts, and any assumptions recorded in `notes[]`.
@@ -187,3 +187,18 @@ When `snap.target_os` is `ubuntu-core` and an app draws to a display, the skill 
 #### Scenario: Wayland kiosk on Ubuntu Core
 - **WHEN** a graphical app targets `ubuntu-core` on `core26`
 - **THEN** it lists `extensions: ["gpu"]` and plugs `opengl` and `wayland`, the analysis has a command app and a service app named `daemon`, and `notes[]` names the example branch followed
+
+### Requirement: Service settings follow upstream
+For each service app, the skill SHALL record in `apps[].service` the snapcraft service keys that an upstream systemd unit, timer, socket or documented behavior states, using the mapping in its checklist, and SHALL name the source in `notes[]`. It MUST NOT record a key upstream doesn't state, and MUST NOT set `apps[].service` on a command app. Durations SHALL be converted to snapd's format (`ns`, `us`, `ms`, `s`, `m`; no hours).
+
+#### Scenario: Unit with restart and stop settings
+- **WHEN** the bundled unit has `Restart=on-failure`, `RestartSec=5`, `TimeoutStopSec=1h` and `ExecReload=/usr/bin/app reload`
+- **THEN** that app's `service` is `{"restart-condition": "on-failure", "restart-delay": "5s", "stop-timeout": "60m", "reload-command": "bin/app reload"}`
+
+#### Scenario: No unit file
+- **WHEN** a service app has no upstream unit and no documented service behavior
+- **THEN** its `service` is absent
+
+#### Scenario: Timer unit
+- **WHEN** upstream ships `backup.timer` with `OnCalendar=daily` for a oneshot `backup.service`
+- **THEN** the backup app has `daemon: "oneshot"` and `service.timer` set to a daily snapd timer, and `notes[]` names `backup.timer`
