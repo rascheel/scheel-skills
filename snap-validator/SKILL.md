@@ -16,7 +16,7 @@ description: >
 license: "Apache-2.0"
 metadata:
   author: "Canonical"
-  version: "1.5.0"
+  version: "1.5.1"
   summary: "Runs a snap in LXD: reports denials, devmode, store-review interfaces, and arch-aware test env; OCI reproducibility — never patches yaml."
   tags:
     - snap
@@ -157,9 +157,20 @@ snap install --dangerous --devmode /tmp/<snap-file>.snap
 # For daemons:
 snap start <snap-name>.<app> 2>/dev/null || true
 snap logs -f <snap-name>.<app> &   # watch briefly
-# For CLI apps:
-<snap-name>.<app> --help 2>&1 | head -20 || true
+# For CLI apps (always bounded, so a GUI app waiting for a display can't hang the run):
+timeout 20 <snap-name>.<app> --help 2>&1 | head -20 || true
 ```
+
+> **Ubuntu Core graphical snaps** (analysis `snap.target_os: ubuntu-core` and an app with
+> the `gpu` extension or `wayland` plug, see `snapcraft-author/references/ubuntu-core-graphics.md`):
+> the app's `bin/wayland-launch` command chain waits for a Wayland socket that an LXD
+> container doesn't have.
+> - A `timeout` exit (124), with output showing it waiting for the socket or warning that
+>   `wayland` is not connected, is **expected**. It is not a crash: count it as a devmode
+>   pass and add a `devmode_notes[]` entry saying the app wasn't run under a compositor.
+> - The `daemon` service stays disabled, because the install hook sets `daemon=false`
+>   outside Ubuntu Core. Don't start it.
+> - An ELF or library error before the wait is still a failure.
 
 Confirm the entrypoint/daemon starts without crashing and the logs show no ELF-interpreter
 or library errors.
@@ -186,8 +197,8 @@ Process each app in turn. Maintain a running denial log throughout.
 # Start snappy-debug in the background
 lxc exec snap-test-env -- snappy-debug &
 
-# Run the app
-lxc exec snap-test-env -- <snap-name>.<app-name>
+# Run the app (bounded; an Ubuntu Core graphical app waits for Wayland — see Step 2.5)
+lxc exec snap-test-env -- timeout 20 <snap-name>.<app-name>
 
 # Collect AppArmor/SecComp lines
 lxc exec snap-test-env -- journalctl -xe --no-pager | grep -iE "apparmor|seccomp"

@@ -1,5 +1,5 @@
 {
-  "schema_version": "1.3",
+  "schema_version": "1.4",
   "project": {
     "name": "nginx",
     "version": "1.27",
@@ -8,7 +8,14 @@
     "license": null,
     "grade": "stable"
   },
-  "snap": { "base": "core26", "confinement": "strict", "classic_reason": null },
+  "snap": {
+    "base": "core26",
+    "confinement": "strict",
+    "classic_reason": null,
+    "base_reason": "docker-to-snap scaffold",
+    "target_os": "ubuntu",
+    "target_os_reason": "default: snap-builder passed no target"
+  },
   "build": {
     "plugin": "dump",
     "plugin_config": { "source": "rootfs", "source-type": "local" },

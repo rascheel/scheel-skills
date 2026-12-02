@@ -15,7 +15,7 @@ description: >
 license: "Apache-2.0"
 metadata:
   author: "Canonical"
-  version: "2.1.0"
+  version: "2.2.0"
   summary: "End-to-end snap pipeline for source or OCI input: delegates analysis, packaging, validation, and iterative patching to focused sub-agents."
   tags:
     - snap
@@ -39,7 +39,7 @@ when its phase is done. This skill manages control flow and the patch loop.
 The sub-agents communicate exclusively through these files. `snap-analysis.json` is a
 transient hand-off artifact and lives under `/tmp` (project-scoped:
 `/tmp/snap-analysis-$(basename "$PWD").json`); the rest live in the project root.
-`snap-analysis.json` is at schema **`1.3`**; `snap-validation-results.json` is at schema
+`snap-analysis.json` is at schema **`1.4`**; `snap-validation-results.json` is at schema
 **`1.2`** — both additive over their prior versions (new optional fields only), so an older
 producer/consumer still interoperates. Producers always write the current version.
 
@@ -102,6 +102,18 @@ of `amd64`/`arm64`/`armhf`/`i386`/`ppc64el`/`s390x`/`riscv64` — and pass it to
 `snap-analyzer` in Phase 1 so it lands in `snap-analysis.json`'s top-level `target_arch`
 field. **No-op on the OCI path** — `snap-oci-analyzer`'s `oci.target_arch` inference already
 covers it; skip this step entirely when Phase 0.1 selected the OCI path.
+
+### 0.1b Base and target OS named in the request (both paths)
+
+Don't ask here; the analyzer recommends both, and Phase 1.5 confirms them. Only note what
+the user's request already says:
+- **A base** ("as a core24 snap", "on core26") → `USER_BASE`. Source path only: the OCI path
+  keeps the docker-to-snap scaffold's base.
+- **A target OS** ("for Ubuntu Core", "on an IoT device", "kiosk on Ubuntu Frame") →
+  `USER_TARGET_OS=ubuntu-core`. Desktop or server wording ("on my laptop", "for Ubuntu
+  Server") → `USER_TARGET_OS=ubuntu`.
+
+Pass whatever is set to the analyzer in Phase 1, and don't ask about it again in Phase 1.5.
 
 ### 0.2 OCI dependency check (OCI path only)
 
@@ -179,6 +191,8 @@ Provide this context to the sub-agent:
   <https://github.com/canonical/docker-to-snap>).
 - **Source path:** also pass the Phase 0.1a target-arch answer so it lands in the analysis's
   top-level `target_arch` field.
+- **Both paths:** pass `USER_BASE` (source path only) and `USER_TARGET_OS` from Phase 0.1b
+  or Phase 1.5, when set, as the user's choices.
 
 Wait until `$ANALYSIS_FILE` is present and contains valid JSON before continuing. The
 `snap-oci-analyzer` output additionally carries an `oci` block (schema `1.1`); the
@@ -191,6 +205,35 @@ and patch loop (Phase 3) — validation does not apply to classic snaps — and 
 to the **Final Report (Phase 4)**, noting the skip and reminding the user of the Store
 approval requirement and Ubuntu Core incompatibility. (OCI analyses should be `strict`;
 classic is a source-path edge case.)
+
+---
+
+## Phase 1.5: Confirm the Base and Target OS
+
+Read `snap.base`, `snap.base_reason`, `snap.target_os` and `snap.target_os_reason` from
+`$ANALYSIS_FILE` (an analysis without `target_os` means `ubuntu`). Ask the user **once**,
+showing the recommendation and its reasons. Leave out what the request already named
+(Phase 0.1b), and skip the question entirely if both were named.
+
+> I'll build this on **core26** (no Ubuntu release found in the project, so the default)
+> for **regular Ubuntu** (desktop/server) (no Ubuntu Core signs in the repository).
+> - Keep both
+> - Change the base (core22 / core24 / core26)
+> - It's for Ubuntu Core / IoT devices
+>
+> On Ubuntu Core, snaps can't use desktop extensions or classic confinement, and graphical
+> apps run under Ubuntu Frame. Pick Ubuntu Core if the snap will run on Core devices at
+> all, even if it also runs on desktops.
+
+On the **OCI path**, ask about the target OS only, because the scaffold's base is kept.
+
+- **Kept both** → continue to Phase 2 with the analysis unchanged.
+- **Changed anything** → set `USER_BASE` / `USER_TARGET_OS` and **re-run Phase 1 with the
+  same analyzer** (regenerate, don't reuse). Never edit `$ANALYSIS_FILE` yourself: the
+  analyzer owns these decisions and the rules that follow from them (extensions, graphics,
+  confinement). Don't ask again after the re-run.
+- Choosing Ubuntu Core for an analysis that recorded `confinement: classic` means the
+  analyzer re-runs with strict confinement. Say so when the user chooses it.
 
 ---
 
@@ -314,6 +357,8 @@ Present a consolidated summary to the user.
 |---|---|
 | Snap name | `<project.name>` from `snap-analysis.json` |
 | Analyzer used | `snap-analyzer` (source) or `snap-oci-analyzer` (OCI) |
+| Base | `<snap.base>` (`<snap.base_reason>`) |
+| Target OS | `ubuntu` / `ubuntu-core` (`<snap.target_os_reason>`) |
 | Confinement | `<snap.confinement>` |
 | Plugin | `<build.plugin>` |
 | Target architecture | `<oci.target_arch>` (OCI), `<target_arch>` (source, if non-host), or `—` (host arch) |
@@ -353,6 +398,13 @@ check from `config_check`:
 - `checked: false` → the keys were not tested; give the reason from `notes`.
 - `set_ok: false` or `daemons_active: false` → the check failed; show the diagnostic or
   notes.
+
+### Ubuntu Core Target (if `snap.target_os` is `ubuntu-core`)
+
+Say plainly that validation ran in an LXD container, **not on an Ubuntu Core device**, so
+denials that only appear on Core (for example no compositor, or GPU content not connected)
+were not caught. For a graphical snap, point to `SNAP_PACKAGING.md` for the Ubuntu Frame
+and `setup.sh` steps.
 
 ### Store-Review-Only Interfaces (if any)
 

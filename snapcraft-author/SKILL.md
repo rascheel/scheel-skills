@@ -4,7 +4,7 @@ description: >
   Pipeline stage, normally invoked by the snap-builder skill — to package an application
   as a snap, use snap-builder instead. Reads a snap-analysis.json file produced by
   snap-analyzer or snap-oci-analyzer and generates all files needed to package the
-  application as a snap: snapcraft.yaml targeting core24 and snapcraft 8.x, lifecycle hooks,
+  application as a snap: snapcraft.yaml on the base the analysis chooses, lifecycle hooks,
   and a SNAP_PACKAGING.md guide documenting how to build, install, and test the snap and
   which connectors must be enabled. Runs snapcraft pack and iterates until the build
   succeeds; in patch mode, applies snap-validation-results.json findings. Use directly only
@@ -16,7 +16,7 @@ description: >
 license: "Apache-2.0"
 metadata:
   author: "Canonical"
-  version: "2.2.0"
+  version: "2.3.0"
   summary: "Reads snap-analysis.json and generates snapcraft.yaml, hooks, and a packaging guide, then builds the snap; renders OCI recipes when the analysis has an oci key."
   tags:
     - snap
@@ -24,7 +24,7 @@ metadata:
     - packaging
     - canonical
     - linux
-    - core24
+    - ubuntu-core
 ---
 
 # Snapcraft Author
@@ -33,7 +33,7 @@ metadata:
 
 Reads `snap-analysis.json` (written by the `snap-analyzer` **or** `snap-oci-analyzer`
 skill) and produces:
-- `snap/snapcraft.yaml` — the snap manifest (core24, snapcraft 8.x)
+- `snap/snapcraft.yaml` — the snap manifest, on the base the analysis records
 - `snap/hooks/<hook>` — lifecycle hooks (only those listed in the analysis)
 - `SNAP_PACKAGING.md` — build instructions, interface connection commands, and testing guide
 
@@ -77,15 +77,17 @@ do not re-inspect the source code. The fields are:
 
 | Field | Meaning |
 |---|---|
-| `schema_version` | `"1.0"`, `"1.1"` (may carry an `oci` block), `"1.2"` (may carry a top-level `target_arch`), or `"1.3"` (may carry a top-level `config_options`) |
+| `schema_version` | `"1.0"`, `"1.1"` (may carry an `oci` block), `"1.2"` (may carry a top-level `target_arch`), `"1.3"` (may carry a top-level `config_options`), or `"1.4"` (may carry `snap.base_reason`, `snap.target_os`, `snap.target_os_reason` and `apps[].extensions`) |
 | `project.*` | Snap name, version, summary, description, license, grade |
-| `snap.base` | `core24` for source-built snaps; in OCI mode it mirrors the scaffold's own `base:` (currently `core26`), which is preserved — if the two ever differ, the scaffold wins |
+| `snap.base` | The base to render, as-is. Source analyses choose it (existing manifest → project evidence → `core26`); in OCI mode it mirrors the scaffold's own `base:` (currently `core26`), which is preserved — if the two ever differ, the scaffold wins |
+| `snap.base_reason` | Why that base: surface it in the report and SNAP_PACKAGING.md |
+| `snap.target_os` | `ubuntu` or `ubuntu-core` (absent means `ubuntu`). On `ubuntu-core`, graphical apps follow `references/ubuntu-core-graphics.md` |
 | `snap.confinement` | `strict` or `classic` |
 | `build.plugin` | Snapcraft plugin to use (`dump` for OCI, with a local `rootfs/` source) |
 | `build.plugin_config` | Plugin-specific keys to merge into the `parts` entry |
 | `build.build_packages` / `build.stage_packages` | Dependency lists |
 | `build.override_build_extra` | Extra shell commands to append after `craftctl default` (null if none) |
-| `apps[]` | Each app/daemon: name, command, daemon type, plugs, environment |
+| `apps[]` | Each app/daemon: name, command, daemon type, plugs, environment, extensions |
 | `hooks[]` | Hook names to generate |
 | `layouts` | Path remapping entries |
 | `interfaces[].auto_connected` | Drives whether a `snap connect` command appears in SNAP_PACKAGING.md |
@@ -113,7 +115,7 @@ fields (all produced by `snap-oci-analyzer`):
 All decisions about confinement, plugin choice, interfaces, and hooks have already been made
 by the analyzer and recorded in `snap-analysis.json`. Do not second-guess them.
 
-Consult `references/snapcraft-core24-reference.md` for field syntax when translating the
+Consult `references/snapcraft-reference.md` for field syntax when translating the
 analysis into YAML. `snap-validation-results.json`'s extended fields (`devmode_pass`,
 `devmode_notes`, `reproducibility`, `diagnostics`) also feed Step 2b.
 
@@ -129,6 +131,31 @@ Translate every field from `snap-analysis.json` — do not leave placeholder com
   `craftctl default` followed by the extra commands.
 - Merge `build.plugin_config` keys directly into the part's YAML fields.
 - Emit `apps[].environment` entries only when the environment map is non-empty.
+- `base:` is `snap.base`, verbatim. Never add `build-base:` (snapcraft accepts it only with
+  `base: bare`).
+- Emit `extensions:` for an app exactly as `apps[].extensions` lists it, and omit the key
+  when the list is absent or empty. **Never add an extension the analysis doesn't list**,
+  even for a GUI app: the analyzer has already applied the target-OS rule (no desktop
+  extensions on Ubuntu Core).
+- **Ubuntu Core graphical apps** (`snap.target_os: ubuntu-core` and an app with the `gpu`
+  extension or the `wayland` plug): build the manifest from
+  `references/ubuntu-core-graphics.md` rather than the plain template. That means:
+  - the `command-chain: [bin/wayland-launch]` on each app
+  - the `setup` part, with `PLUGS` set to every plug the apps declare plus the base's
+    `gpu-NN04` plug (`gpu-2404` on core24, `gpu-2604` on core26)
+  - `wayland-launch` and `setup.sh` copied into `wayland-launch/bin/` in the project
+  - the global `environment:` and the `layout:` binds, and for GTK apps the
+    `gsettings+pixbuf+immodules` part
+  - the `cleanup` part
+  - `compression: lzo`
+  - the `install`/`configure` hook bodies for the `daemon` option, from the reference
+    rather than the generic hook templates
+
+  Use the reference's variant for `snap.base`, which matters for package names and the
+  glycin-loaders layout on core26.
+- Package names in `build-packages` and `stage-packages` must exist in the Ubuntu release
+  of `snap.base` (22.04 for core22, 24.04 for core24, 26.04 for core26). The analysis
+  supplies them, but if a build fails on a missing package, check it for that release.
 - If the top-level `target_arch` field is non-null, emit the same `platforms:` stanza
   documented for OCI mode below:
   ```yaml
@@ -179,6 +206,12 @@ Include:
 10. For every snap option (top-level `config_options[]` or `oci.config_options[]`), a
     `snap set <snap> <key>=<value>` example with its type, default and allowed values, and
     whether changing it restarts a daemon
+11. The base and why it was chosen (`snap.base_reason`). For an `ubuntu-core` graphical
+    snap, add these steps:
+    - install Ubuntu Frame (`sudo snap install ubuntu-frame`)
+    - connect the plugs with `/snap/<snap>/current/bin/setup.sh`
+    - turn the service on or off with `snap set <snap> daemon=true|false`
+    - note that validation ran in an LXD container, not on an Ubuntu Core device
 
 ### Step 2a (OCI variant): OCI rendering mode
 
@@ -192,7 +225,7 @@ image change as an override step; never edit the source tree.
 generated machinery (the wrapper script, `build_scripts/` wiring, a `/etc/hosts` install
 hook) that would be costly to regenerate from facts. Do not start from
 `assets/snapcraft.yaml.template` in OCI mode. Preserve the scaffold's `base:` (currently
-`core26`) as-is — do **not** force `core24`. The analysis's `snap.base` records the same
+`core26`) as-is — do **not** change it to any other base. The analysis's `snap.base` records the same
 value; if they ever differ (e.g. a re-run `docker-to-snap`), keep the scaffold's.
 
 **2. Adopt the scaffold's `platforms:` stanza — do not regenerate it.**
@@ -359,7 +392,7 @@ isn't explicitly reset; a selective clean is faster and avoids that trap.
 |---|---|
 | `cannot specify a core 'build-base' alongside a 'base'` | Remove `build-base`; it is only valid with `base: bare` |
 | `layout "..." in an off-limits area` | Remove the layout; off-limits prefixes include `/var/run`, `/run`, `/proc`, `/sys`, `/dev`, `/bin`, `/sbin`, `/lib`, `/usr/bin`, `/usr/sbin`, `/usr/lib`. For pidfiles under `/var/run`, pass `--pidfile $SNAP_DATA/...` to the daemon command instead |
-| `cannot find package <pkg>` in stage-packages | Check the exact package name for Ubuntu 24.04 (Noble): `apt-cache search <name>` inside an LXD container or check `packages.ubuntu.com` |
+| `cannot find package <pkg>` in stage-packages | Check the exact package name for the Ubuntu release of `snap.base` (22.04 for core22, 24.04 for core24, 26.04 for core26): `apt-cache search <name>` inside an LXD container of that release, or `packages.ubuntu.com`. Names shift between releases (for example `libgtk-3-0` → `libgtk-3-0t64`, `libgdk-pixbuf2.0-0` → `libgdk-pixbuf-2.0-0`) |
 | Build tool not found (`autoreconf`, `cmake`, etc.) | Add the missing tool to `build-packages` |
 | Binary not found at expected path after install | Check `make install` destination with `DESTDIR=/tmp/test make install && find /tmp/test` and adjust the `command:` path accordingly |
 
@@ -370,7 +403,9 @@ isn't explicitly reset; a selective clean is faster and avoids that trap.
 
 After the build succeeds, summarize in the chat:
 - Files created and their locations
+- Base and target OS, with the analysis's reasons
 - Plugin choice and confinement level (sourced from `snap-analysis.json`)
+- Extensions used, or none
 - Interfaces that require manual `snap connect`
 - Snap options and their `snap set` keys, if any
 - Any notes from `snap-analysis.json` the user should act on
@@ -394,7 +429,8 @@ After the build succeeds, summarize in the chat:
 - **General path cross-compilation** (top-level `target_arch` non-null): add the same
   `platforms:` stanza, keyed on `target_arch` instead of `oci.target_arch` — otherwise
   identical rendering. Omit `platforms:` when `target_arch` is `null`.
-- General path: always set `base: core24`; do NOT set `build-base` (it is only valid with `base: bare`). OCI mode: preserve the scaffold's `base:` (currently `core26`) — never force core24
+- General path: set `base:` to `snap.base` exactly; do NOT set `build-base` (it is only valid with `base: bare`). OCI mode: preserve the scaffold's `base:` (currently `core26`)
+- Render exactly the extensions the analysis lists — never add one. On `ubuntu-core` the analysis lists none except `gpu`, and graphical apps follow `references/ubuntu-core-graphics.md`
 - Never use `devmode` in generated files — it is a testing-only aid
 - Render every entry in `apps[]` with the type the analysis records (`daemon:` only on
   service apps); if it lists a command app and a service app, emit both
@@ -413,7 +449,8 @@ After the build succeeds, summarize in the chat:
 | `assets/snapcraft.yaml.template` | Structural reference for the initial (non-OCI) manifest |
 | `assets/configure-hook-template.sh` | Starter `snap/hooks/configure` with validation for common option types (OCI mode, and source-mode snap options) |
 | `assets/install-hook-additions.sh` | Additions to merge into a `docker-to-snap` install hook for default config + initial keys (OCI mode) |
-| `references/snapcraft-core24-reference.md` | core24 / snapcraft 8.x field syntax |
+| `references/snapcraft-reference.md` | snapcraft.yaml field syntax for core22 / core24 / core26: parts, plugins, stage vs prime, extensions |
+| `references/ubuntu-core-graphics.md` | Graphical apps on Ubuntu Core: the iot-example-graphical-snap pattern per base and toolkit (shared copy with snap-analyzer) |
 | `references/snap-hooks-reference.md` | Lifecycle hooks (including source-mode `configure` patterns) + OCI operator-configuration hook-body rendering |
 | `references/snap-interfaces-catalog.md` | Interface names and AC/MC status |
 | `references/override-steps-guide.md` | Map rootfs/prime mutations → `override-build`/`override-prime` (OCI mode) |

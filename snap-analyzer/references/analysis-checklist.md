@@ -4,6 +4,35 @@ Work through each section. Record findings — they drive every decision in snap
 
 ---
 
+## 0. Base and Target OS
+
+Base evidence, strongest first (SKILL.md Step 1b):
+
+- [ ] An existing `snap/snapcraft.yaml`, `snapcraft.yaml` or `.snapcraft.yaml`? → use its `base:`
+- [ ] CI runs on a fixed Ubuntu image (`runs-on: ubuntu-24.04`, `image: ubuntu:24.04` in
+  GitLab CI, a Launchpad recipe series)? → that release. `ubuntu-latest` is **not** evidence:
+  it moves over time
+- [ ] Dockerfile or devcontainer `FROM ubuntu:<release>` / `FROM ubuntu:<codename>`? → that release
+- [ ] README or docs name a supported Ubuntu release ("tested on 24.04")? → that release
+- [ ] A dependency version that only one release provides (for example a minimum GTK,
+  Qt, glibc or Python version newer than the older base ships)? → the oldest release that
+  meets it
+- [ ] None of the above? → `core26` (the default)
+
+Release → base: 22.04 (jammy) → `core22`, 24.04 (noble) → `core24`, 26.04 → `core26`.
+
+Target OS signals for `ubuntu-core`:
+
+- [ ] Gadget snap, model assertion (`*.model`, `model.json`) or `ubuntu-image` config in the repo?
+- [ ] Docs or config mention Ubuntu Frame, `ubuntu-frame`, `mir-kiosk` or a kiosk deployment?
+- [ ] A graphical app that upstream runs full screen as a service, with no desktop session?
+- [ ] Docs describe deploying to Ubuntu Core or to IoT / embedded devices?
+
+None of these → `ubuntu`. Arm hardware alone is **not** a signal: plenty of arm64 machines
+run regular Ubuntu.
+
+---
+
 ## 1. Language and Runtime
 
 - [ ] `go.mod` / `go.sum` present? → Go application
@@ -136,13 +165,28 @@ A "web server" or "file server" that users run on a directory they choose is a c
 ## 5. Desktop GUI Detection
 
 - [ ] `.desktop` file present?
-- [ ] Uses GTK (`gtk`, `gi.repository`, `libgtk`)? → `gtk-3-hermetic-extension` or stage gtk libs
-- [ ] Uses Qt (`PyQt`, `PySide`, `libqt`)? → `kde-neon` extension or stage qt libs
-- [ ] Renders OpenGL/Vulkan? → `opengl` plug
+- [ ] Uses GTK (`gtk`, `gi.repository`, `libgtk`)? → see the extension rules below
+- [ ] Uses Qt (`PyQt`, `PySide`, `libqt`)? → see the extension rules below
+- [ ] Uses Flutter or Electron? → on `ubuntu-core`, see `ubuntu-core-graphics.md` (both have examples there)
+- [ ] Renders OpenGL/Vulkan? → `opengl` plug (on `ubuntu-core`, also the `gpu` extension; see below)
 - [ ] Plays or records audio? → `audio-playback` / `audio-record` plugs
 - [ ] Uses Wayland? → `wayland` plug
 - [ ] Uses X11? → `x11` plug
 - [ ] Uses D-Bus session bus? → `desktop` plug (grants session dbus access)
+
+**Extensions by target OS** (record them in `apps[].extensions`):
+
+| Toolkit | `ubuntu` target | `ubuntu-core` target |
+|---|---|---|
+| GTK3 / GTK4 | `gnome` (core22 and core24; for core26, confirm with `snapcraft list-extensions` first) | no desktop extension: `gpu` + staged libs, per `ubuntu-core-graphics.md` |
+| Qt6 | `kde-neon-6` (core22 and core24; for core26, confirm with `snapcraft list-extensions` first) | same as above |
+| Qt5 | `kde-neon` (core22 only) | same as above |
+| Other / none | no extension; stage libs | same as above |
+
+- On `ubuntu`, if `snapcraft list-extensions` doesn't list the extension for the chosen
+  base, stage the libraries and record that in `notes[]`. Never use an extension built for
+  another base.
+- On `ubuntu-core`, `gpu` is the only extension allowed. Any other fails the contract schema.
 
 ---
 

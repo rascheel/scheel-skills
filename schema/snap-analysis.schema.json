@@ -2,7 +2,7 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "https://canonical.com/snap-builder/snap-analysis.schema.json",
   "title": "snap-analysis.json",
-  "description": "Hand-off contract written by snap-analyzer (source) or snap-oci-analyzer (OCI) and consumed by snapcraft-author. Schema 1.1 is additive over 1.0: the only new element is the optional top-level 'oci' block. Schema 1.2 is additive over 1.1: adds the optional top-level 'target_arch' field for cross-architecture source builds (OCI analyses keep using 'oci.target_arch' instead). Schema 1.3 is additive over 1.2: adds the optional top-level 'config_options' array for snap options in source builds (OCI analyses keep using 'oci.config_options' instead). Any analysis that records a snap option, top-level or under 'oci', must list 'configure' in 'hooks', because snapd rejects 'snap set' on a snap without a configure hook. Producers always write the current version.",
+  "description": "Hand-off contract written by snap-analyzer (source) or snap-oci-analyzer (OCI) and consumed by snapcraft-author. Schema 1.1 is additive over 1.0: the only new element is the optional top-level 'oci' block. Schema 1.2 is additive over 1.1: adds the optional top-level 'target_arch' field for cross-architecture source builds (OCI analyses keep using 'oci.target_arch' instead). Schema 1.3 is additive over 1.2: adds the optional top-level 'config_options' array for snap options in source builds (OCI analyses keep using 'oci.config_options' instead). Any analysis that records a snap option, top-level or under 'oci', must list 'configure' in 'hooks', because snapd rejects 'snap set' on a snap without a configure hook. Schema 1.4 is additive over 1.3: adds the optional 'snap.base_reason', 'snap.target_os' and 'snap.target_os_reason' fields and the optional 'apps[].extensions' array. An analysis whose 'snap.target_os' is 'ubuntu-core' must use strict confinement, and its apps may list no extension other than 'gpu'; an analysis without 'snap.target_os' is treated as 'ubuntu'. Producers always write the current version.",
   "type": "object",
   "required": ["schema_version", "project", "snap", "build", "apps", "hooks", "layouts", "interfaces", "notes"],
   "allOf": [
@@ -42,10 +42,25 @@
       "then": {
         "properties": { "hooks": { "contains": { "const": "configure" } } }
       }
+    },
+    {
+      "description": "Ubuntu Core targets use strict confinement and no extension other than 'gpu'.",
+      "if": {
+        "required": ["snap"],
+        "properties": {
+          "snap": { "type": "object", "required": ["target_os"], "properties": { "target_os": { "const": "ubuntu-core" } } }
+        }
+      },
+      "then": {
+        "properties": {
+          "snap": { "properties": { "confinement": { "const": "strict" } } },
+          "apps": { "items": { "properties": { "extensions": { "items": { "const": "gpu" } } } } }
+        }
+      }
     }
   ],
   "properties": {
-    "schema_version": { "enum": ["1.0", "1.1", "1.2", "1.3"] },
+    "schema_version": { "enum": ["1.0", "1.1", "1.2", "1.3", "1.4"] },
     "project": {
       "type": "object",
       "required": ["name", "version", "summary", "description", "grade"],
@@ -64,7 +79,19 @@
       "properties": {
         "base": { "type": "string" },
         "confinement": { "enum": ["strict", "classic"] },
-        "classic_reason": { "type": ["string", "null"] }
+        "classic_reason": { "type": ["string", "null"] },
+        "base_reason": {
+          "type": "string",
+          "description": "Where 'base' came from: an existing manifest, named project evidence, the default, the user, or the docker-to-snap scaffold."
+        },
+        "target_os": {
+          "enum": ["ubuntu", "ubuntu-core"],
+          "description": "What the snap runs on: 'ubuntu-core' for Ubuntu Core / IoT devices, 'ubuntu' for desktop and server. Absent means 'ubuntu'."
+        },
+        "target_os_reason": {
+          "type": "string",
+          "description": "The evidence behind 'target_os', or that the user chose it."
+        }
       }
     },
     "build": {
@@ -88,7 +115,12 @@
           "command": { "type": "string" },
           "daemon": { "type": ["string", "null"] },
           "plugs": { "type": "array", "items": { "type": "string" } },
-          "environment": { "type": "object" }
+          "environment": { "type": "object" },
+          "extensions": {
+            "type": "array",
+            "items": { "type": "string" },
+            "description": "Snapcraft extensions the app uses. Absent or [] means none. On 'ubuntu-core' only 'gpu' is allowed."
+          }
         }
       }
     },

@@ -1,20 +1,25 @@
-# Snapcraft core24 Reference (Snapcraft 8.x)
+# Snapcraft Reference (core22 / core24 / core26)
 
-> **core26 note (OCI mode):** the `docker-to-snap` scaffold declares
-> `base: core26`, and OCI mode preserves it — do not rewrite it to core24. All
-> field syntax in this reference (`apps:`, `parts:`, `layout:`, extensions,
-> `stage`/`prime`, daemon types) applies unchanged on a core26 base. The
-> genuinely version-specific content is the `base:` value in the examples and
-> the "Common stage-packages" table: package names track the base's Ubuntu
-> release (24.04/Noble for core24, 26.04 for core26), so re-verify names such
-> as `libicu74` against the core26 base before relying on them for an OCI snap.
+Field syntax for `snapcraft.yaml` on the bases this pipeline produces. Syntax is the same
+on all three bases. What changes between bases is the `base:` value and **package names**,
+which follow the base's Ubuntu release:
+
+| Base | Ubuntu release |
+|---|---|
+| `core22` | 22.04 (jammy) |
+| `core24` | 24.04 (noble) |
+| `core26` | 26.04 |
+
+Use the analysis's `snap.base` as-is. In OCI mode the `docker-to-snap` scaffold's `base:`
+(currently `core26`) is preserved. Before relying on a package name, check it against the
+release of the snap's base.
 
 ## Top-Level Fields
 
 ```yaml
 name: my-app               # snap name: lowercase, hyphens, max 40 chars
-base: core24               # ALWAYS core24
-# build-base: only set this when base: bare (omit it when base: core24)
+base: core26               # snap.base from the analysis, verbatim
+# build-base: only valid with base: bare — never set it for core22/24/26
 version: '1.0.0'           # semver or 'git' (resolved at build time)
 title: My App              # lint warning if absent; human-readable display name
 summary: One-line summary  # max 79 chars
@@ -93,25 +98,28 @@ parts:
       - libssl3
     override-build: |
       # Example: Go app
-      go build -o $SNAPCRAFT_PART_INSTALL/bin/my-app ./cmd/my-app
+      go build -o $CRAFT_PART_INSTALL/bin/my-app ./cmd/my-app
 
       # Example: Make-based app
       make
-      make install DESTDIR=$SNAPCRAFT_PART_INSTALL PREFIX=/
+      make install DESTDIR=$CRAFT_PART_INSTALL PREFIX=/
 
       # Example: Python app
-      pip install . --prefix=$SNAPCRAFT_PART_INSTALL
+      pip install . --prefix=$CRAFT_PART_INSTALL
 
       # Example: copy scripts
-      install -Dm755 my-script.sh $SNAPCRAFT_PART_INSTALL/bin/my-script
+      install -Dm755 my-script.sh $CRAFT_PART_INSTALL/bin/my-script
 ```
 
-**Key environment variables available in override-build:**
-- `$SNAPCRAFT_PART_INSTALL` — destination dir; install everything here
-- `$SNAPCRAFT_PART_SRC` — unpacked source directory
-- `$SNAPCRAFT_PART_BUILD` — build working directory
-- `$SNAPCRAFT_PROJECT_DIR` — project root
-- `$SNAPCRAFT_STAGE` — staging area (read from other parts' output)
+**Key environment variables available in override steps** (core22 and later use the
+`CRAFT_` names; the old `SNAPCRAFT_` names are core20-era and should not be written):
+- `$CRAFT_PART_INSTALL` — destination dir; install everything here
+- `$CRAFT_PART_SRC` — unpacked source directory
+- `$CRAFT_PART_BUILD` — build working directory
+- `$CRAFT_PROJECT_DIR` — project root
+- `$CRAFT_STAGE` — the shared staging area (read other parts' output from here)
+- `$CRAFT_PRIME` — the prime directory (in `override-prime`)
+- `$CRAFT_ARCH_TRIPLET_BUILD_FOR` — e.g. `aarch64-linux-gnu`, for library paths
 
 ### dump Plugin
 
@@ -210,43 +218,78 @@ layout:
 
 ---
 
-## Extensions (for Desktop Apps)
+## Extensions
 
-Extensions auto-configure plugs, environment, and stage packages for common desktop stacks.
+Extensions add plugs, environment, command chains and build setup for a stack. **Render
+exactly the extensions the analysis lists in `apps[].extensions`, and never add one.** The
+analyzer has already applied the target-OS rule:
+
+| Target OS | Rule |
+|---|---|
+| `ubuntu` (desktop / server) | A GUI app uses the desktop extension that matches its toolkit and base: `gnome` (GTK), `kde-neon-6` (Qt6), `kde-neon` (Qt5, core22 only). The runtime comes from a content snap, which keeps the snap small. If no extension exists for that toolkit on the base, the analysis stages the libraries instead. |
+| `ubuntu-core` | **No desktop extensions.** `gpu` is the only extension allowed (it wires in the base's GPU content snap). Graphical apps follow `ubuntu-core-graphics.md`. |
 
 ```yaml
 apps:
   my-gui-app:
     command: bin/my-app
-    extensions:
-      - gnome              # GTK4 + GNOME libraries via content snap
-      # OR
-      - kde-neon           # Qt5/Qt6 + KDE libraries via content snap
+    extensions: [gnome]          # only because the analysis lists it
 ```
 
-Using an extension is usually preferable to manually staging GTK or Qt — it reduces snap size significantly.
+`snapcraft expand-extensions` shows exactly what an extension injects.
 
 ---
 
 ## Stage vs Prime
 
-- `stage` — files copied to the staging area (used by dependent parts); include everything needed for linking
-- `prime` — files included in the final snap; exclude dev headers, static libs, build artifacts
+Each part runs **pull → build → stage → prime**:
+
+1. **Build** installs the part's files into its own `$CRAFT_PART_INSTALL`.
+2. **Stage** copies every part's install tree into **one shared directory**, `$CRAFT_STAGE`.
+   Later parts build against it: a part with `after: [lib-part]` finds `lib-part`'s
+   headers and libraries there. It's also where parts collide. If two parts stage the same
+   path with different contents, the build fails, and a `stage:` filter on one of the parts
+   is the fix.
+3. **Prime** copies from stage into `$CRAFT_PRIME`, which becomes the `.snap`. Only what's
+   primed ships.
+
+So the two keywords do different jobs:
+
+| Keyword | Filters | Use it to |
+|---|---|---|
+| `stage:` | what this part puts in the shared staging area | resolve a file conflict between parts, or keep files out of what later parts build against |
+| `prime:` | what this part ships in the final snap | drop build-only files (headers, static libs, pkg-config, docs) that later parts still needed at build time |
+
+Rules of thumb:
+- **Filter once, at the right stage.** If a file isn't needed by other parts or at run time,
+  leave it out of `stage:`. If it's needed to build but not to run, keep it staged and
+  leave it out of `prime:`. Don't repeat the same list in both.
+- **Prefer exclusions** (`-path`). Listing only what you include (`bin/`, `lib/`) silently
+  drops anything new upstream adds, such as data files, plugins or locale files.
+- Both take paths relative to the part's install tree. `*` globs and `-` exclusions work in
+  both. An include list and exclusions can be mixed, and a file must pass both.
+- To delete files after priming (for example docs from every part), use a final
+  `cleanup` part with `after:` on everything and an `override-prime` that runs
+  `craftctl default`, then removes from `$CRAFT_PRIME`.
 
 ```yaml
 parts:
+  libfoo:
+    plugin: cmake
+    source: libfoo/
+    prime:                       # headers are needed to build my-app, not to run it
+      - -usr/include
+      - -usr/lib/*/pkgconfig
+      - -usr/lib/*/*.a
+
   my-app:
+    after: [libfoo]              # builds against libfoo from $CRAFT_STAGE
     plugin: nil
     source: .
     override-build: |
-      make install DESTDIR=$SNAPCRAFT_PART_INSTALL
-    stage:
-      - bin/
-      - lib/
-      - share/
-    prime:
-      - bin/my-app          # include only the binary in the final snap
-      - -lib/*.a            # exclude static libs (prefix with - to exclude)
+      make install DESTDIR=$CRAFT_PART_INSTALL
+    stage:                       # conflicts with a file libfoo already stages
+      - -usr/share/doc/libfoo
 ```
 
 ---
@@ -257,12 +300,12 @@ parts:
 |------|---------|
 | TLS / HTTPS | `libssl3`, `ca-certificates` |
 | DNS resolution | `libnss-resolve` or `libc6` (usually included via base) |
-| ICU / Unicode | `libicu74` |
+| ICU / Unicode | `libicu70` (22.04), `libicu74` (24.04); check the version on 26.04 |
 | Zlib | `zlib1g` |
 | SQLite | `libsqlite3-0` |
-| GTK3 | use `gnome` extension instead |
-| Qt5 | use `kde-neon` extension instead |
-| Python 3 | `python3`, `python3-distutils` |
+| GTK3 | `ubuntu` target: the analysis normally lists the `gnome` extension; otherwise `libgtk-3-0` (22.04) / `libgtk-3-0t64` (24.04 and later) |
+| Qt6 | `ubuntu` target: the analysis normally lists `kde-neon-6`; otherwise stage `qt6-wayland` and the Qt6 libs |
+| Python 3 | `python3` (`python3-distutils` exists only up to 22.04) |
 | curl/libcurl | `libcurl4` |
 
 ---
@@ -271,8 +314,7 @@ parts:
 
 ```yaml
 name: my-tool
-base: core24
-build-base: core24
+base: core26
 version: '0.1.0'
 summary: A minimal CLI tool
 description: |
@@ -295,5 +337,5 @@ parts:
       - build-essential
     override-build: |
       make
-      install -Dm755 my-tool $SNAPCRAFT_PART_INSTALL/bin/my-tool
+      install -Dm755 my-tool $CRAFT_PART_INSTALL/bin/my-tool
 ```

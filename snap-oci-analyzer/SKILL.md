@@ -17,8 +17,8 @@ description: >
 license: "Apache-2.0"
 metadata:
   author: "Canonical"
-  version: "1.0.3"
-  summary: "Analyzes OCI/Docker container input and writes snap-analysis.json (schema 1.3, with an oci block) — the packaging spec consumed by snapcraft-author."
+  version: "1.1.0"
+  summary: "Analyzes OCI/Docker container input and writes snap-analysis.json (schema 1.4, with an oci block) — the packaging spec consumed by snapcraft-author."
   tags:
     - snap
     - snapcraft
@@ -461,14 +461,20 @@ snapcraft-author from these facts.
 
 Write to `$ANALYSIS_FILE` (`/tmp/snap-analysis-$(basename "$PWD").json`), **not** the
 project root. Reuse the existing schema fields exactly as `snap-analyzer` does, and add
-the optional top-level `oci` block. Set `schema_version` to `"1.3"`, the current
+the optional top-level `oci` block. Set `schema_version` to `"1.4"`, the current
 analysis version. Record snap options only in `oci.config_options[]`; never write the
 top-level `config_options[]`, which is for source builds.
 
 **Reused fields, OCI specifics:**
 - `snap.base` = the scaffold's `base:` recorded in Phase 0d (currently `"core26"`) —
   snapcraft-author preserves the scaffold's base, so the analysis must report the same value, not
-  `core24`. `snap.confinement = "strict"` (classic must never be used for OCI — if the
+  `core24`. `snap.base_reason = "docker-to-snap scaffold"`. A base snap-builder passes is
+  **ignored** on this path; record that in `notes[]` if one was passed.
+- `snap.target_os` = the target OS snap-builder passes (`ubuntu` or `ubuntu-core`), or
+  `"ubuntu"` when it passes none. `snap.target_os_reason` says which ("user chose it" or
+  "default: snap-builder passed no target"). On `ubuntu-core`, no app may list an extension
+  other than `gpu`; a container rarely needs one, so leave `apps[].extensions` out.
+- `snap.confinement = "strict"` (classic must never be used for OCI — if the
   user insists, follow `snap-analyzer`'s classic caveat flow).
 - `build.plugin = "dump"`, `build.plugin_config = {"source": "<rootfs_path>",
   "source-type": "local"}` — no new build field needed.
@@ -501,6 +507,7 @@ After writing the analysis, summarize in the chat (state the full `/tmp` path):
 
 - **Input type** detected and the image/tarball used
 - **Target architecture** (OCI metadata value → normalized `target_arch`)
+- **Base** (from the scaffold) and **target OS** with its reason
 - **Confinement** (strict) and the wrapper/command path chosen (merged vs split `/usr`)
 - **Interfaces** listed — which auto-connect and which need `snap connect`
 - **Overrides needed** (count and kinds), **content interfaces**, **config options**,

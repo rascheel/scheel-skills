@@ -2,7 +2,7 @@
 """
 validate_contracts.py — LXD-free contract gate for the snap-builder pipeline.
 
-Validates snap-analysis.json (schema 1.0 through 1.3) and snap-validation-results.json
+Validates snap-analysis.json (schema 1.0 through 1.4) and snap-validation-results.json
 (schema 1.0 through 1.2) against the documented shapes. It is the living definition of the "additive, optional-field" promise
 between snap-analyzer / snap-oci-analyzer, snapcraft-author, and snap-validator.
 
@@ -176,6 +176,8 @@ def main():
             (os.path.join(ex, "snap-analysis.source.json"), analysis_schema, "analysis (source)", True),
             (os.path.join(ex, "snap-analysis.source-options.json"), analysis_schema,
              "analysis (source, snap options)", True),
+            (os.path.join(ex, "snap-analysis.ubuntu-core-graphical.json"), analysis_schema,
+             "analysis (ubuntu-core, graphical)", True),
             (os.path.join(ex, "snap-validation-results.oci.json"), results_schema, "results (oci)", True),
             (os.path.join(ex, "snap-validation-results.source.json"), results_schema, "results (source)", True),
             (os.path.join(ex, "snap-validation-results.failure.json"), results_schema, "results (failure)", True),
@@ -185,6 +187,10 @@ def main():
              "invalid analysis (source options, no configure hook)", False),
             (os.path.join(bad, "snap-analysis.oci-options-no-configure.json"), analysis_schema,
              "invalid analysis (oci options, no configure hook)", False),
+            (os.path.join(bad, "snap-analysis.ubuntu-core-classic.json"), analysis_schema,
+             "invalid analysis (ubuntu-core, classic confinement)", False),
+            (os.path.join(bad, "snap-analysis.ubuntu-core-extension.json"), analysis_schema,
+             "invalid analysis (ubuntu-core, desktop extension)", False),
         ]
     if args.analysis:
         checks.append((args.analysis, analysis_schema, f"analysis ({args.analysis})", True))

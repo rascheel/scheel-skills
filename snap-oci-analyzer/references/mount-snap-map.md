@@ -64,7 +64,7 @@ When `source` is an absolute host path and `options` includes `rbind`:
 | `/dev/spidev*` | `spi` |
 | `/dev/gpio*`, `/sys/class/gpio/` | `gpio` |
 | `/dev/video*` | `camera` |
-| `/dev/dri/`, `/dev/mali*` | `opengl` or `graphics-core22` |
+| `/dev/dri/`, `/dev/mali*` | `opengl`; on an `ubuntu-core` target with a display, also the `gpu` extension and `wayland` (see `snap-analyzer`'s `references/ubuntu-core-graphics.md`) |
 | `/dev/input/` | `joystick` or `raw-input` |
 | `/dev/net/tun` | `network-control` |
 | `/dev/urandom`, `/dev/random` | Auto-provided — no interface needed |

@@ -12,7 +12,7 @@ description: >
 license: "Apache-2.0"
 metadata:
   author: "Canonical"
-  version: "1.4.0"
+  version: "1.5.0"
   summary: "Scans a codebase and writes snap-analysis.json — a structured packaging specification consumed by snapcraft-author, including target_arch for cross-arch builds."
   tags:
     - snap
@@ -73,6 +73,39 @@ Record findings for:
 
 ---
 
+## Step 1b: Choose the Base and the Target OS
+
+**Inputs from the caller.** snap-builder may pass a base or a target OS the user chose.
+Use what it passes as-is, and record "user chose it" as the reason. Detect only what it
+didn't pass.
+
+**Base:** use the first of these that applies, and record it in `snap.base_reason`:
+
+1. **An existing manifest.** The `base:` of `snap/snapcraft.yaml`, `snapcraft.yaml` or
+   `.snapcraft.yaml` in the project. Reason: "existing snap/snapcraft.yaml declares core24".
+2. **The Ubuntu release the project targets.** See checklist §0 for the signals (CI runner
+   images, Dockerfile `FROM ubuntu:` lines, minimum library versions). Map 22.04 → `core22`,
+   24.04 → `core24`, 26.04 → `core26`. Reason: name the evidence, for example
+   "CI runs on ubuntu-24.04".
+3. **Otherwise `core26`.** Reason: "default: nothing in the repository points to an Ubuntu
+   release".
+
+Never record `core20` or older for a new snap; record `core22` as the oldest. If the
+evidence points to an older release, use `core22` and say why in `notes[]`.
+
+**Target OS:** record `snap.target_os` and `snap.target_os_reason`.
+
+- **`ubuntu-core`**: only for a real signal (checklist §0): gadget or model assertions in
+  the repository, Ubuntu Frame or `mir-kiosk` in the docs or config, or a graphical app
+  that upstream runs full screen as a service (a kiosk).
+- **`ubuntu`** (desktop or server): every other case.
+
+The target OS decides the rules for extensions, graphics and confinement in the steps
+below. snap-builder shows the base and the target OS with their reasons to the user before
+packaging, so write reasons a person can check.
+
+---
+
 ## Step 2: Determine Confinement
 
 **Always default to `strict` confinement.** Classic confinement must only be considered
@@ -86,6 +119,11 @@ that cannot be known at packaging time?**
 | Compiler/toolchain, build systems, package managers | Yes — arbitrary host paths and tools |
 | CI/CD runners | Yes — arbitrary pipelines |
 | Image editors, media players, file managers, network tools | No — strict + interfaces is sufficient |
+
+**On an `ubuntu-core` target, classic is not an option.** Classic snaps don't run on
+Ubuntu Core, and the contract schema rejects the combination. Record `strict` and cover
+the app's needs with interfaces. If that isn't possible, say so in `notes[]` and in the
+report instead of offering classic.
 
 ### If classic confinement appears necessary
 
@@ -150,6 +188,38 @@ For each interface record:
 - Whether it auto-connects (AC) or requires a manual `snap connect` (MC)
 - The detection reason (one sentence)
 
+### Extensions and graphics depend on the target OS
+
+Record extensions per app in `apps[].extensions` (omit it, or use `[]`, for none).
+snapcraft-author renders exactly what you list and never adds one.
+
+**`ubuntu` target (desktop or server):**
+- For a GUI app, list the desktop extension that matches its toolkit and the chosen base:
+  `gnome` for GTK, `kde-neon-6` for Qt6, `kde-neon` for Qt5 (check checklist §5 for the
+  base each one supports).
+- If no extension supports that toolkit on the chosen base, stage the toolkit libraries in
+  `build.stage_packages` instead. Record in `notes[]` that no matching extension exists.
+  Never fall back to an extension built for another base.
+- Interfaces as usual (`wayland`, `x11`, `opengl`, `desktop`, …).
+
+**`ubuntu-core` target:**
+- **No desktop extensions** (`gnome`, `kde-neon`, `kde-neon-6`, …). The only extension
+  allowed is `gpu`, and the schema rejects any other.
+- Stage toolkit libraries in `build.stage_packages`.
+- **A graphical app follows `references/ubuntu-core-graphics.md`** (built from
+  `canonical/iot-example-graphical-snap`):
+  - `extensions: ["gpu"]` and plugs `opengl` and `wayland`. Never `opengl` alone.
+  - A command app plus a service app named `daemon`, both running the same command. This
+    is the pattern's own exception to the app-type rule in checklist §4a.
+  - The `daemon` boolean snap option (`source: "snapctl"`, default `null`, because the
+    install hook decides it from the device), with `install` and `configure` in `hooks`.
+  - The toolkit's stage packages, environment and layouts from the reference's toolkit
+    table.
+  - In `notes[]`, name the example branch you followed (for example
+    `26/main + 26/GTK3-mastermind`).
+- If the reference has no example for the chosen base, record that in `notes[]` and don't
+  invent plug names.
+
 ---
 
 ## Step 5: Determine Hooks
@@ -181,7 +251,7 @@ Write the file to the project-scoped `/tmp` path (`/tmp/snap-analysis-$(basename
 
 ```json
 {
-  "schema_version": "1.3",
+  "schema_version": "1.4",
   "project": {
     "name": "<snap-name>",
     "version": "<version>",
@@ -191,7 +261,10 @@ Write the file to the project-scoped `/tmp` path (`/tmp/snap-analysis-$(basename
     "grade": "stable | devel"
   },
   "snap": {
-    "base": "core24",
+    "base": "<core22 | core24 | core26, from Step 1b>",
+    "base_reason": "<where the base came from>",
+    "target_os": "ubuntu | ubuntu-core",
+    "target_os_reason": "<the evidence, or that the user chose it>",
     "confinement": "strict | classic",
     "classic_reason": "<explanation or null>"
   },
@@ -208,7 +281,8 @@ Write the file to the project-scoped `/tmp` path (`/tmp/snap-analysis-$(basename
       "command": "<path/to/binary>",
       "daemon": null,
       "plugs": ["<interface-name>"],
-      "environment": {}
+      "environment": {},
+      "extensions": []
     }
   ],
   "hooks": ["<hook-name>"],
@@ -265,9 +339,16 @@ Write the file to the project-scoped `/tmp` path (`/tmp/snap-analysis-$(basename
   unless a non-host architecture was explicitly requested). When the caller
   (`snap-builder`'s Phase 0.1a) provides a target architecture, or the user names one
   directly, record it as one of `amd64`/`arm64`/`armhf`/`i386`/`ppc64el`/`s390x`/`riscv64`
-- `schema_version`: always `"1.3"`, whichever optional fields are populated
+- `snap.base`, `snap.base_reason`, `snap.target_os`, `snap.target_os_reason`: always set,
+  from Step 1b. Never set a `build-base` (the analysis has no such field, and snapcraft
+  only accepts one with `base: bare`)
+- `apps[].extensions`: from Step 4. On `ubuntu-core`, only `gpu`
+- `schema_version`: always `"1.4"`, whichever optional fields are populated
 
 Before reporting, check:
+- `snap.base` and `snap.target_os` are set, each with a reason;
+- on `ubuntu-core`: confinement is `strict`, no app lists an extension other than `gpu`, and
+  every graphical app follows `references/ubuntu-core-graphics.md`;
 - if `config_options` is non-empty, `hooks` contains `configure`;
 - every snap option is read by the upstream code or by the wrapper of a justified service
   app, never invented for a plain command;
@@ -281,7 +362,10 @@ Before reporting, check:
 After writing the analysis file, summarize in the chat (state the full `/tmp` path so the
 user and the `snapcraft-author` skill know where it is):
 
+- **Base** and **target OS**, each with its reason. Say plainly when the base is the
+  default and not detected
 - **Language / plugin** chosen and why
+- **Extensions** per app, or "none" (and why, on `ubuntu-core`)
 - **Apps** — each app's type (command or service) and the upstream usage or service
   signal behind it
 - **Confinement** chosen and why (especially if classic)
@@ -303,3 +387,4 @@ Do **not** generate `snapcraft.yaml` or any other snap artifact — that is the
 | `references/analysis-checklist.md` | Systematic checklist for scanning a codebase |
 | `references/snap-interfaces-catalog.md` | Maps system resources to snap interface names, AC/MC status |
 | `references/snap-hooks-reference.md` | Reference for snap lifecycle hooks |
+| `references/ubuntu-core-graphics.md` | Graphical apps on Ubuntu Core: the iot-example-graphical-snap pattern per base and toolkit (shared copy with snapcraft-author) |
