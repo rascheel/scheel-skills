@@ -1,7 +1,8 @@
 # OCI Analysis Output Contract
 
 Use this JSON shape when writing `snap-analysis.json` for OCI input. The authoritative
-machine-validated contract is `../../schema/snap-analysis.schema.json`.
+machine-validated contract is `schema/snap-analysis.schema.json` in the scheel-skills
+repository (it isn't installed with the skill).
 
 ```json
 {

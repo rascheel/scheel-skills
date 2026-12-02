@@ -9,7 +9,7 @@ description: >
 license: "Apache-2.0"
 metadata:
   author: "Canonical"
-  version: "2.3.1"
+  version: "2.4.0"
   summary: "End-to-end snap pipeline for source or OCI input: delegates analysis, packaging, validation, and iterative patching to focused sub-agents."
   tags:
     - snap
@@ -89,7 +89,7 @@ ls                  # confirm project root is not empty
 |---|---|
 | `lxc` not found | Stop: "LXD is required. Install with: `snap install lxd && lxd init --auto`" |
 | `snapcraft` not found | Stop: "snapcraft is required. Install with: `snap install snapcraft`" |
-| Working directory empty | Stop: "No source files found. Run from the project root." |
+| Working directory empty, and the request names no image | Stop: "No source files found. Run from the project root." (An image reference needs no project files.) |
 
 ### 0.1 Detect input type
 
@@ -161,7 +161,9 @@ else
   if [ -d "$D2S_DIR/.git" ]; then
     git -C "$D2S_DIR" pull --ff-only
   else
-    git clone https://github.com/canonical/docker-to-snap "$D2S_DIR"
+    # The repository may be private: HTTPS without credentials fails, so fall back to SSH.
+    git clone https://github.com/canonical/docker-to-snap "$D2S_DIR" 2>/dev/null ||
+      git clone git@github.com:canonical/docker-to-snap.git "$D2S_DIR"
   fi
   DOCKER_TO_SNAP="$D2S_DIR/docker-to-snap"
 fi
@@ -171,7 +173,7 @@ test -x "$DOCKER_TO_SNAP" || echo "docker-to-snap not found/executable at $DOCKE
 | Check | Failure action |
 |---|---|
 | `git` not found (and `docker-to-snap` is on neither the `PATH` nor `./`) | Stop: "git is required to fetch docker-to-snap. Install with: `sudo apt install git`" |
-| Clone fails or `docker-to-snap` is not executable afterwards | Stop and report the exact git error; point the user to <https://github.com/canonical/docker-to-snap> |
+| Clone fails over HTTPS and SSH, or `docker-to-snap` is not executable afterwards | Stop and report the exact git error; point the user to <https://github.com/canonical/docker-to-snap> (it may need GitHub access) |
 
 Pass the resolved `$DOCKER_TO_SNAP` path to `snap-oci-analyzer` in Phase 1. Skip this
 check entirely on the source path.
@@ -211,7 +213,12 @@ Brief the subagent (see **How to delegate**) with this context:
 - **Both paths:** pass `USER_BASE` (source path only) and `USER_TARGET_OS` from Phase 0.1b
   or Phase 1.5, when set, as the user's choices.
 
-Wait until `$ANALYSIS_FILE` is present and contains valid JSON before continuing. The
+Wait until `$ANALYSIS_FILE` is present and contains valid JSON before continuing.
+
+**OCI path: the project root moves.** docker-to-snap writes its project (scaffold
+`snap/snapcraft.yaml`, `rootfs/`, `build_scripts/`) to `oci.docker_to_snap_output_dir`.
+From Phase 2 on, use that directory as the project root: snapcraft-author builds there and
+the `.snap` and `snap-validation-results.json` land there. The
 `snap-oci-analyzer` output additionally carries an `oci` block (schema `1.1`); the
 `snap-analyzer` output may instead carry a top-level `target_arch` (schema `1.2`) when a
 non-host architecture was requested — every later phase treats both uniformly.
@@ -305,7 +312,8 @@ Wait until `snap-validation-results.json` is present before continuing.
 
 Read `snap-validation-results.json`, and branch on the *kind* of result:
 
-1. **`diagnostics[]` is non-empty** → stop and report the diagnostics. These are non-denial
+1. **`diagnostics[]` is non-empty** → stop and report the diagnostics. (A devmode crash
+   carries no diagnostic; it is case 2.) These are non-denial
    failures, not denial-patch candidates: found before the snap runs (for example, a missing
    `.snap`) or while exercising it. A `config-set-failed` diagnostic means snapd rejected
    `snap set`, usually because the snap has no `configure` hook; show snapd's error and

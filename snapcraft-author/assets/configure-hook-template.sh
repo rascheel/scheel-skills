@@ -17,7 +17,7 @@
 # Replace all <PLACEHOLDERS> before use.
 # Make executable: chmod +x snap/hooks/configure
 #
-# See references/snap-config-guide.md for the full guide.
+# See snap-oci-analyzer's references/snap-config-guide.md for the full guide.
 
 set -e
 
@@ -127,7 +127,7 @@ EOF
 # ── Option D: env-file (no native config-file support) ───────────────────────
 # Used when the application reads settings only from environment variables.
 # The wrapper script must source this file before exec-ing the binary.
-# See references/snap-config-guide.md §7 for the wrapper modification.
+# See snap-oci-analyzer's references/snap-config-guide.md §7 for the wrapper modification.
 #
 # cat > "$SNAP_COMMON/config/env" <<EOF
 # export APP_PORT=$port

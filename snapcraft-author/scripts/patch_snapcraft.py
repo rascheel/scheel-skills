@@ -80,7 +80,23 @@ try:
         return ry.load(text), ry
 
     def _dump_yaml(data, stream, backend) -> None:
-        backend.dump(data, stream)
+        # The custom list indentation can make ruamel write a wrong block-scalar
+        # indentation indicator (`|4` for a script that starts with a blank line), which
+        # no longer parses. Check the styled output reads back the same as ruamel's
+        # default style, and fall back to the default style when it doesn't.
+        import io as _io
+        styled = _io.StringIO()
+        backend.dump(data, styled)
+        plain_yaml = _RYAML()
+        plain_yaml.preserve_quotes = True
+        plain = _io.StringIO()
+        plain_yaml.dump(data, plain)
+        safe = _RYAML(typ="safe", pure=True)
+        try:
+            ok = safe.load(styled.getvalue()) == safe.load(plain.getvalue())
+        except Exception:
+            ok = False
+        stream.write(styled.getvalue() if ok else plain.getvalue())
 
 except ImportError:
     _ruamel_available = False

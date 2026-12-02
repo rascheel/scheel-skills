@@ -48,7 +48,7 @@
     "volumes": [],
     "user": { "uid": 0, "gid": 0, "username": null, "is_root": true },
     "merged_usr": true,
-    "glibc_compat": { "oci_glibc_version": "2.36", "base_snap_glibc_version": "2.39", "compatible": true, "mitigation": "none" },
+    "glibc_compat": { "oci_glibc_version": "2.36", "base_snap_glibc_version": "2.43", "compatible": false, "mitigation": "rpath_embed" },
     "system_usernames": { "needed": false, "method": null, "details": {} },
     "overrides_needed": [
       { "part": "nginx", "phase": "build", "kind": "config_edit", "target_path": "etc/nginx/nginx.conf", "description": "Rewrite listen 80 to 8080 for strict confinement." }

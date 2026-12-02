@@ -8,7 +8,7 @@ description: >
 license: "Apache-2.0"
 metadata:
   author: "Canonical"
-  version: "2.7.5"
+  version: "2.8.0"
   summary: "Reads snap-analysis.json and generates snapcraft.yaml, hooks, and a packaging guide, then builds the snap; renders OCI recipes when the analysis has an oci key."
   tags:
     - snap
@@ -254,8 +254,9 @@ single container image is not multi-arch), and no `--build-for` flag is needed o
 
 **3. Render `system-usernames:` + privilege drop** from `oci.system_usernames` (when
 `needed`). Add the stanza (`system-usernames: {_daemon_: shared}`) and apply the wrapper
-privilege-drop for the recorded `method` (env-var/CLI-flag set to `_daemon_`, a `setpriv`
-wrapper, or none for `getpwnam_hardcoded`). See `references/system-usernames-guide.md`
+privilege-drop for the recorded `method` (env-var/CLI-flag set to `_daemon_`, the config
+directive in `details` rewritten to `_daemon_` by a `config_edit` override for
+`config_file`, a `setpriv` wrapper, or none for `getpwnam_hardcoded`). See `references/system-usernames-guide.md`
 (rendering sections).
 
 **4. Render `override-build:` / `override-prime:` steps** from `oci.overrides_needed[]`.
@@ -276,8 +277,11 @@ install it at build time) and document the manual `snap connect`.
 
 **6. Render `configure`/`install` hook bodies** from `oci.config_options[]` per the "OCI
 operator-configuration hook bodies" section of `references/snap-hooks-reference.md` (built
-from `assets/configure-hook-template.sh` and `assets/install-hook-additions.sh`). **Append
-to** — never replace — the `docker-to-snap`-generated install hook. Add
+from `assets/configure-hook-template.sh` and `assets/install-hook-additions.sh`). **Extend**
+— never replace — the `docker-to-snap`-generated install hook, but put the additions
+**before** its `/etc/hosts` block: that block ends with `exit 0` when `network-control`
+isn't connected, so anything appended after it never runs. Keep the generated hooks'
+own error handling; don't add `set -e` to them. Add
 `snapctl restart` only for daemon apps. Merge (don't replace) the generated `hooks:`
 stanza. Because hooks live outside the parts system, changing them requires
 `snapcraft clean --use-lxd` before the next build.
@@ -300,7 +304,8 @@ Read `snap-validation-results.json` and branch on the *kind* of remediation. Use
 2.4); render required top-level structures directly as part of snapcraft-author's manifest
 work.
 
-**Validation diagnostics:** If `diagnostics[]` is non-empty, do not mutate the manifest
+**Validation diagnostics:** (A devmode crash has no diagnostic; it is case (c) below.) If
+`diagnostics[]` is non-empty, do not mutate the manifest
 or rebuild. Report each diagnostic and stop so the caller can resolve the failure (for
 example, build the missing `.snap` artifact) before validation is retried. This includes
 `config-set-failed` (snapd rejected `snap set`, for example because the snap has no
@@ -326,7 +331,11 @@ typically the interpreter-patching `override-build`, the `command:` path, or RPA
 embedding (see `references/glibc-compat-guide.md` / `override-steps-guide.md`, OCI mode);
 for source-built snaps it's more often a wrong `command:` path, a missing install step, or
 a build-system misconfiguration — trace the crash evidence in `devmode_notes[]` back to the
-part/app definition that produced it.
+part/app definition that produced it. A Docker habit that breaks under snapd's service
+unit is also a root cause here, for example logging to `/dev/stdout`/`/dev/stderr` (see
+`override-steps-guide.md`, "Docker idioms that break under snapd"). If the cause is an
+override the analysis asked for, replace it and say in the report that the analysis
+should record the corrected fact.
 
 **(d) `reproducibility.diffs[]` → override additions** (OCI mode). Each diff entry
 (`added`/`removed`/`modified`) becomes an `oci.overrides_needed`-shaped fix rendered exactly

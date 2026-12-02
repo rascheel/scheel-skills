@@ -8,7 +8,7 @@
 # Replace all <PLACEHOLDERS> before use.
 # Make executable: chmod +x snap/hooks/install
 #
-# See references/snap-config-guide.md §3 for the full guide.
+# See snap-oci-analyzer's references/snap-config-guide.md §3 for the full guide.
 
 set -e
 

@@ -8,7 +8,7 @@ description: >
 license: "Apache-2.0"
 metadata:
   author: "Canonical"
-  version: "1.1.6"
+  version: "1.2.0"
   summary: "Analyzes OCI/Docker container input and writes snap-analysis.json (schema 1.6, with an oci block) — the packaging spec consumed by snapcraft-author."
   tags:
     - snap
@@ -229,8 +229,11 @@ Read `config.json` and extract:
 2. `process.capabilities` (all five sets) — feeds interface inference (Phase 2)
 3. `mounts` — feeds interface/layout inference
 4. OCI image architecture metadata → `oci.target_arch` (Phase 1.1)
-5. `process.user` (uid, gid, username) → `oci.user`; also `working_dir`,
-   `exposed_ports`, `env`, `volumes` for the `oci` block
+5. `process.user` (uid, gid, username) → `oci.user`; also `process.cwd` (working dir),
+   `process.env` and the volume `mounts` for the `oci` block
+6. The image's own metadata that umoci keeps under `annotations`:
+   `org.opencontainers.image.exposedPorts` → `oci.exposed_ports`, and
+   `org.opencontainers.image.stopSignal` (the stop signal, used below)
 
 Resolve the executable under `rootfs/` using `process.args[0]`.
 
@@ -312,7 +315,9 @@ print('arch:', c.get('annotations', {}).get('org.opencontainers.image.architectu
 
 ## Phase 1b — Non-root user detection
 
-> **Only if `process.user.uid` ≠ 0 (or `username` is a non-root value).** Skip for root.
+> **Run if `process.user.uid` ≠ 0 (or `username` is a non-root value), or if a root
+> daemon drops privileges itself** to a user named in its config (nginx's `user`,
+> Apache's `User`, …). Skip only for a root process that never switches user.
 
 Read the **detection** sections of `references/system-usernames-guide.md`. Inside a snap,
 daemons start as root; a non-root OCI user means privilege separation is needed via the
@@ -324,7 +329,8 @@ determine how the user is set, and record `oci.system_usernames`:
 
 | Configurability signal | `method` |
 |---|---|
-| User set via env var or config file | `env_var` |
+| User set via env var | `env_var` |
+| User set by a directive in the app's config file (a root master that drops workers) | `config_file` (record the file and directive in `details`; snapcraft-author rewrites it to `_daemon_` with a `config_edit` override) |
 | User set via CLI flag | `cli_flag` |
 | User hardcoded / binary calls `setuid()` itself | `setpriv_wrapper` |
 | Binary calls `getpwnam()` + `setuid()` with the configured name | `getpwnam_hardcoded` |
@@ -352,33 +358,19 @@ name) snapcraft-author needs. Do **not** edit YAML or wrapper scripts here.
 
 ---
 
-## Phase 2 — Delegate binary analysis
+## Phase 2 — Binary and capability analysis
 
-Invoke the `analyze-binary-for-snapping` skill and pass: the resolved binary path,
-`config.json` path, app name (if known), and an optional runtime command for `strace`.
-
-> **Take Steps 1–6 (inference) only.** Instruct `analyze-binary-for-snapping` to produce
-> output and **skip its Step 7** (snapcraft.yaml patching) — this skill never writes YAML.
-> Its Step 7 patcher role is superseded by `snapcraft-author`.
-
-Collect from the delegated output, to record as facts:
+Use `references/capability-interface-map.md`, `references/mount-snap-map.md`,
+`references/analysis-checklist.md` and `references/layout-constraints.md` to work out,
+from the image's binaries, capabilities, mounts and paths:
 
 1. **Plugs to use** → `interfaces[]` / `apps[].plugs`
 2. **Layouts to add** → `layouts{}`
 3. **Paths that could not be mapped** → `notes[]` (unmappable, with reason)
-4. **Suggested next steps** → `notes[]`
-5. **Wrapper script hints** → `oci.overrides_needed[]` or `notes[]` as appropriate
+4. **Wrapper script hints** → `oci.overrides_needed[]` or `notes[]` as appropriate
 
-Do not re-run capability/mount/binary/path analysis when delegated output is available.
-
----
-
-## Phase 3 — Fallback analysis (only if delegation is unavailable)
-
-Run local analysis only if `analyze-binary-for-snapping` cannot be used. Use
-`references/capability-interface-map.md`, `references/mount-snap-map.md`,
-`references/analysis-checklist.md`, and `references/layout-constraints.md`. Produce the
-same facts (plugs, layouts, unmappable paths) as Phase 2.
+The scaffold adds plugs of its own (for example `home`, `raw-usb`, `serial-port`): record
+only those the image needs, and say in `notes[]` which scaffold plugs to drop.
 
 ---
 
@@ -389,7 +381,9 @@ The monolithic OCI skill's "apply to snapcraft.yaml" phase is split here into
 
 ### 4a — Override-step discovery (`oci.overrides_needed[]`)
 
-Read the **inventory** guidance in `references/override-steps-guide.md`. Enumerate every
+Read the **inventory** guidance in `references/override-steps-guide.md`. Check its "Docker idioms
+that break under snapd" first: logs symlinked to `/dev/stdout`/`/dev/stderr` become a
+`config_edit` of the app's log settings, never a `symlink_fix` that restores them. Enumerate every
 change the image needs to build/install/run correctly that must NOT be applied to
 `rootfs/` directly — ELF-interpreter patching, symlink fixes, `chmod`, config edits,
 file injection, deletions. For each, record a fact:
@@ -472,10 +466,10 @@ top-level `config_options[]`, which is for source builds.
   docker-to-snap"`.
 - `apps[].command` → the `docker-to-snap`-generated wrapper (e.g. `bin/library_wrapper.sh`
   or a `usr/bin/` path per Phase 1c).
-- `apps[].service.stop-mode` → for a service app, from `config.json`'s `StopSignal`:
+- `apps[].service.stop-mode` → for a service app, from the `org.opencontainers.image.stopSignal` annotation:
   `SIGTERM`/`SIGHUP`/`SIGUSR1`/`SIGUSR2`/`SIGINT` → `sigterm`/`sighup`/`sigusr1`/`sigusr2`/`sigint`
   (Docker signals only PID 1, which is what the plain mode does). Leave it unset when
-  `StopSignal` is absent; for any other signal (for example
+  the annotation is absent; for any other signal (for example
   `SIGQUIT`), leave it unset and say in `notes[]` that snapd has no such mode.
 - `apps[].daemon` → `null` for run-to-completion apps, `"simple"`/`"forking"` for daemons,
   per the Phase 0c classification.
@@ -483,10 +477,10 @@ top-level `config_options[]`, which is for source builds.
   `snap set` on a snap without a `configure` hook, and the contract schema rejects the
   analysis), and `install` when it yields options or the generator produced an
   `/etc/hosts` install hook.
-- `interfaces[]`, `layouts{}`, `notes[]` → as gathered in Phases 2–4.
+- `interfaces[]`, `layouts{}`, `notes[]` → as gathered in Phases 2 and 4.
 
 Use `references/analysis-output-contract.md` as the JSON shape template. The checked-in
-schema at `../schema/snap-analysis.schema.json` is the authoritative validation contract.
+schema at `schema/snap-analysis.schema.json` in the scheel-skills repository is the authoritative validation contract.
 
 **Field rules:**
 - Emit only the `oci` sub-keys that apply; use `null`/empty arrays where a section did not
@@ -524,13 +518,12 @@ skill's responsibility.
 | `references/glibc-compat-guide.md` | Merged-/usr + glibc detection (Phase 1c) |
 | `references/system-usernames-guide.md` | Non-root user detection / configurability (Phase 1b) |
 | `references/snap-config-guide.md` | Identifying configurable options (Phase 4c) |
-| `references/capability-interface-map.md` | Fallback capability → interface mapping (Phase 3) |
-| `references/mount-snap-map.md` | Fallback mount mapping (Phase 3) |
-| `references/analysis-checklist.md` | Fallback binary/rootfs analysis checklist (Phase 3) |
+| `references/capability-interface-map.md` | Capability → interface mapping (Phase 2) |
+| `references/mount-snap-map.md` | Mount mapping (Phase 2) |
+| `references/analysis-checklist.md` | Binary/rootfs analysis checklist (Phase 2) |
 | `references/layout-constraints.md` | Validate layout targets (Phases 2–4) |
 | `references/override-steps-guide.md` | Inventory rootfs mutations for `oci.overrides_needed[]` (Phase 4a) |
 | `references/content-interface-discovery.md` | Identify provider/consumer facts for `oci.content_interfaces[]` (Phase 4b); snapcraft-author renders them using its content-interface guide |
 | `references/analysis-output-contract.md` | JSON shape template for the complete OCI analysis artifact |
 | `scripts/ensure_dependencies.py` | Checks/installs local tool + Python dependencies |
 | `scripts/download_image.py` | Downloads Docker Hub URLs / image references as docker-archive tarballs |
-| Skill: `analyze-binary-for-snapping` | Primary analysis path for plugs/layouts/unmappable paths (Steps 1–6 only) |

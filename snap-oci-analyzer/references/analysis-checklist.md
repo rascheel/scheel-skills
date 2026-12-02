@@ -48,8 +48,7 @@ configurable:
   - **Configurable** (env var / config key / CLI flag) → set it to `_daemon_` in the wrapper
     or via an `override-build` config mutation.
   - **Not configurable** → use a `setpriv` wrapper to drop privileges before exec.
-- [ ] Record the chosen method — it will be encoded as an override step in Phase 4b
-  of the main `snap-oci-container` workflow.
+- [ ] Record the chosen method in `oci.system_usernames`; snapcraft-author renders it.
 - [ ] See `references/system-usernames-guide.md` for the complete decision tree,
   YAML syntax, and wrapper patterns.
 

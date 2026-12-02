@@ -165,6 +165,12 @@ parts:
       - util-linux   # provides setpriv; add only if not already in rootfs
 ```
 
+**A daemon that drops privileges itself** (the `config_file` method, for example nginx's
+`user _daemon_;`) calls `initgroups()` too. snapd's seccomp allows only `setgroups(0, …)`, so
+it logs `initgroups(_daemon_, 584792) failed (1: Operation not permitted)`. nginx carries on
+and its workers run as `_daemon_`; check that the daemon still serves before treating it as
+a failure. No interface allows it.
+
 **If the application uses `initgroups()` internally** (which calls `setgroups`
 in a way the sandbox blocks), use LD_PRELOAD alongside `setpriv`:
 ```bash

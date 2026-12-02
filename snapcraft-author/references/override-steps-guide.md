@@ -16,7 +16,7 @@ manual pre-processing.
 > exist outside the recipe.
 >
 > **Every change to a script run by a part must be followed by
-> `snapcraft clean <part-name> --use-lxd --build-for <target_arch>` before the
+> `snapcraft clean <part-name> --use-lxd` (`clean` takes no `--build-for`) before the
 > next rebuild.** This includes scripts called from `override-build:` or
 > `override-prime:` such as `patch_scripts/*.sh` and `build_scripts/*.sh`.
 > Snapcraft may otherwise reuse the old staged script from the part cache.
@@ -43,6 +43,23 @@ Override steps run at **build time**, so `$SNAP` and `$SNAP_COMMON` are not yet
 meaningful. Use `$CRAFT_PART_INSTALL` for the vast majority of mutations. (snapcraft
 still sets the old `$SNAPCRAFT_PART_*` names on every base, but its core22 migration guide
 says to move to `CRAFT_`; don't write the old names.)
+
+---
+
+## Docker idioms that break under snapd
+
+- **Logging to `/dev/stdout` or `/dev/stderr`.** Images often symlink their log files there
+  (nginx's `/var/log/nginx/*.log`). Under snapd's service unit those are journald sockets,
+  and opening `/dev/std*` on a socket fails with ENXIO, so the daemon exits at start. Don't
+  restore such symlinks: record a `config_edit` that points the app's logging at `stderr`,
+  at syslog (`/dev/log`), or at files under `$SNAP_COMMON`.
+- **The image's own tools are on `PATH` during the part's overrides.** After the interpreter
+  patching, the image's `ln`, `cp` and friends point at a loader that only exists at
+  runtime, so they fail with "required file not found". Call the build container's tools
+  by absolute path (`/bin/ln`, `/bin/cp`) in that part's `override-*` steps.
+- **Symlinks into `/dev` can't be staged.** craft-parts follows absolute symlinks when it
+  stages, and `/dev/stdout` is a pipe in the build container (`SpecialFileError`). If one
+  is really needed, create it in `override-prime`.
 
 ---
 
@@ -511,8 +528,8 @@ Whenever one of these scripts is created or edited, clean the part that invokes
 it before rebuilding:
 
 ```bash
-snapcraft clean <part-name> --use-lxd --build-for <target_arch>
-snapcraft --use-lxd --build-for <target_arch>
+snapcraft clean <part-name> --use-lxd
+snapcraft pack --use-lxd
 ```
 
 ### Script conventions
@@ -629,8 +646,8 @@ steps call, verify they are equivalent to the manual change:
 
 ```bash
 # Clean just the affected part and rebuild
-snapcraft clean oci-container --use-lxd --build-for <target_arch>
-snapcraft --use-lxd --build-for <target_arch>
+snapcraft clean oci-container --use-lxd
+snapcraft pack --use-lxd
 
 # Inspect the result in prime/
 ldd prime/usr/bin/myapp          # ELF interpreter correct?

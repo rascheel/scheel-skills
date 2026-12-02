@@ -247,7 +247,7 @@
           "type": "object",
           "properties": {
             "needed": { "type": "boolean" },
-            "method": { "enum": ["env_var", "cli_flag", "setpriv_wrapper", "getpwnam_hardcoded", null] },
+            "method": { "enum": ["env_var", "cli_flag", "config_file", "setpriv_wrapper", "getpwnam_hardcoded", null] },
             "details": { "type": "object" }
           }
         },

@@ -2,7 +2,7 @@
 
 Reference for preparing and invoking `docker-to-snap` to extract a Docker/OCI
 tarball into the `rootfs/`, `config.json`, `snapcraft.yaml`, and `build_scripts/`
-artifacts needed by the `snap-oci-container` skill workflow.
+artifacts the snap-oci-analyzer skill records in `snap-analysis.json`.
 
 The tool's source is <https://github.com/canonical/docker-to-snap>. Use `docker-to-snap` from
 the `PATH` if available, then `./docker-to-snap` if it exists in the current working
@@ -12,7 +12,7 @@ use `./docker-to-snap` for brevity — substitute `$DOCKER_TO_SNAP` as resolved 
 analyzer's Phase 0a.
 
 **Always use `--suppress-build`** when invoking from this skill — the build and
-confinement iteration are handled by `snap-iteration-workflow` in Phase 5.
+confinement iteration are handled by snapcraft-author and snap-validator, driven by snap-builder.
 
 ---
 
@@ -71,7 +71,7 @@ vs. returns), and upstream documentation before invoking the tool.
 
 | Parameter | Reason |
 |---|---|
-| *(no `--suppress-build`)* | **Always** pass `--suppress-build` — the build is handled by `snap-iteration-workflow` |
+| *(no `--suppress-build`)* | **Always** pass `--suppress-build` — the build is handled by snapcraft-author |
 | `--preserve-image-contents` | Only for re-packaging without re-downloading; not applicable to a fresh tarball |
 | `--preserve-snap-recipe` | Only when updating an existing project; not applicable to first-time extraction |
 

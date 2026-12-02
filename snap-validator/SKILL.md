@@ -8,7 +8,7 @@ description: >
 license: "Apache-2.0"
 metadata:
   author: "Canonical"
-  version: "1.6.3"
+  version: "1.7.0"
   summary: "Runs a snap in LXD: reports denials, devmode, store-review interfaces, and arch-aware test env; OCI reproducibility — never patches yaml."
   tags:
     - snap
@@ -141,22 +141,23 @@ lxc launch ubuntu:24.04 snap-test-env \
 # Wait for initialisation
 lxc exec snap-test-env -- cloud-init status --wait
 
+# Silence the container's own syslog: its rsyslogd denials (about 20 a minute) fill the
+# kernel's rate limit and hide the snap's denials. Mask the socket too, or it restarts it.
+lxc exec snap-test-env -- systemctl mask --now rsyslog.service syslog.socket
+
 # Install snappy-debug (a snap, not a Debian package)
 lxc exec snap-test-env -- snap install snappy-debug
 
-# Transfer the snap
+# Transfer the snap (Step 2.5 installs it)
 lxc file push <snap-file>.snap snap-test-env/root/<snap-file>.snap
-
-# Install the snap (unsigned/local)
-lxc exec snap-test-env -- snap install --dangerous /root/<snap-file>.snap
 ```
 
 ---
 
 ## Step 2.5: Devmode-first crash check
 
-> **Run this before the strict scan (Step 3), for every snap.** Ported from
-> `snap-iteration-workflow` Phase 3 — see `references/install-and-verify.md`.
+> **Run this before the strict scan (Step 3), for every snap.** See
+> `references/install-and-verify.md`.
 
 A snap can fail to *run at all* (wrong ELF interpreter, bad library layout, a build-time
 bug unrelated to confinement) before confinement is ever exercised — this is most common
@@ -168,9 +169,10 @@ startup in `--devmode` first, for every run:
 # Inside the selected test environment
 snap remove --purge <snap-name> 2>/dev/null || true
 snap install --dangerous --devmode /root/<snap-file>.snap
-# For daemons:
-snap start <snap-name>.<app> 2>/dev/null || true
-snap logs -f <snap-name>.<app> &   # watch briefly
+# For daemons (they start at install; wait ~15 s, then check they're still running):
+snap services <snap-name>                 # each must be "active", not activating/failed
+snap logs -n 50 <snap-name>.<app>         # look for crash loops and startup errors
+curl -s -m 5 localhost:<port>/ >/dev/null && echo "responds"   # if it serves a port
 # For CLI apps (always bounded, so a GUI app waiting for a display can't hang the run):
 # <args>: a harmless upstream usage from notes[] (--help only if the app supports it)
 out=$(timeout 20 snap run <snap-name>.<app> <args> 2>&1); rc=$?   # the app's own exit status
@@ -274,7 +276,7 @@ services are noisiest just after boot, so wait about 30 s after setup before the
 and at least 10 s between runs. If that line appears after `$T`, or an app's run comes back empty while the app
 reported a permission error, run it again and merge the results. Never treat a run with
 suppressed messages as clean. Rerun an app at most twice; if every run had suppressed
-messages, say in the summary (§5.2) that this app's denial check is incomplete.
+messages, add a `denial-check-incomplete` diagnostic naming the app, so `clean` is false.
 
 ### 3.2 Daemons
 
@@ -300,7 +302,10 @@ Consult `references/denial-to-interface.md` when snappy-debug gives no explicit
 suggestion — it maps common denial patterns to the correct snap interface. When an app
 fails without any denial (missing files, silent `EACCES`, a hang, a crash at launch), use
 `references/debugging.md` (`snap run --strace`, `--debug-log`, `snap changes`, …) and
-record what it shows in the summary.
+record what it shows in the summary. An error with no denial that doesn't stop the app
+(for example `initgroups(_daemon_, …) failed (1: Operation not permitted)`: snapd allows
+only `setgroups(0, …)`, and daemons that drop to `_daemon_` keep running) goes in the
+summary, not in `diagnostics[]`.
 
 ### 3.4 Store-review-only interface detection
 
@@ -426,7 +431,8 @@ consumers keep working:
 }
 ```
 
-- Set `"clean": true` only when `denials[]` and `diagnostics[]` are both empty.
+- Set `"clean": true` only when `devmode_pass` is true and `denials[]` and `diagnostics[]`
+  are both empty.
 - Set `"interface_suggestion"` to the plug name from snappy-debug, or look up the denial
   in `references/denial-to-interface.md` if snappy-debug gives no suggestion.
 - Write one denial object per unique `(app, interface_suggestion)` pair — deduplicate.
@@ -446,8 +452,10 @@ consumers keep working:
   only when the snap has no snap options and no `configure` hook.
 - **OCI-only fields:** set `oci_mode: true` in OCI mode. `reproducibility` is populated
   only by Step 3.5 (below), otherwise `null`.
-- When `devmode_pass: false`, write the results and stop after Step 2.5 — `clean` reflects
-  that the strict scan did not run (leave `denials: []`); the build fix is the caller's job.
+- When `devmode_pass: false`, write the results and stop after Step 2.5: `clean: false`,
+  `denials: []`, and **no diagnostic** for the crash (it's in `devmode_notes[]`). snap-builder
+  sends a diagnostic to "stop and report", but a devmode failure to snapcraft-author's
+  build-fix branch, so a diagnostic here would skip the fix. `config_check` is `null`.
 
 **Do not patch `snapcraft.yaml` or rebuild the snap.** The caller (or the
 `snap-builder` skill) is responsible for acting on the results.
@@ -457,20 +465,26 @@ consumers keep working:
 ## Step 3.5: Rootfs reproducibility check (OCI mode only)
 
 > **OCI mode only, and only when invoked for the reproducibility check** — snap-builder
-> calls this once the denial loop is clean (Phase 3.5). Skip in the base case. Ported from
-> `snap-iteration-workflow` Phase 5 / `snap-oci-container` Phase 6. **Report only — this
+> calls this once the denial loop is clean (Phase 3.5). Skip in the base case. **Report only — this
 > skill never patches or rebuilds.**
 
 Prove the recipe reproduces the snap from a clean extraction:
 
-1. Re-extract the original image into `rootfs_original/` using
-   `oci.reproducibility_baseline.tarball_path` and the exact
-   `extraction_command_recorded` (replay it verbatim, adding an isolated
-   `--output-folder`, then move its `rootfs/` to `rootfs_original/`).
-2. Diff against the working tree:
+1. Re-extract the original image using `oci.reproducibility_baseline.tarball_path` and
+   `extraction_command_recorded`, adding `--output-folder` set to a **new absolute path
+   outside the project** (`R=$(mktemp -d)/extract`). Never replay it without that flag:
+   docker-to-snap's default output folder is the project itself, and it deletes `rootfs/`,
+   `snap/` and `build_scripts/` there before extracting. Only `$R/rootfs/` matters.
+2. Compare it with the working tree, contents and metadata. `--no-dereference` matters:
+   the image's absolute symlinks dangle on both sides, and plain `diff -r` reports them
+   as errors.
    ```bash
-   diff -rq rootfs_original/ rootfs/
+   diff -rq --no-dereference "$R/rootfs/" rootfs/
+   # permission, owner and symlink-target differences (diff -r doesn't see them)
+   diff <(cd "$R/rootfs" && find . -printf '%p %m %u %g %l\n' | sort) \
+        <(cd rootfs && find . -printf '%p %m %u %g %l\n' | sort)
    ```
+   Delete `$R` afterwards.
 3. Populate the `reproducibility` block and **report** — do not encode overrides or swap
    directories here:
 

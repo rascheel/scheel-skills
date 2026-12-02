@@ -146,3 +146,17 @@ parts:
         self.assertIn("    plugs:\n      - network-bind\n      - hardware-observe\n", out)
         self.assertIn("    plugs:\n      - network-bind\n", out.split("  daemon:\n")[1])
         self.assertIn("      - hardware-observe\n\n  daemon:\n", out)   # blank line kept after the list
+
+    def test_script_starting_with_blank_line_still_parses(self):
+        import subprocess, sys, tempfile
+        import yaml
+        d = Path(tempfile.mkdtemp())
+        src = ("name: t\nbase: core26\napps:\n  t:\n    command: bin/t\nparts:\n  p:\n"
+               "    plugin: dump\n    source: .\n    override-build: |\n\n      ./a.sh\n      craftctl default\n")
+        (d / "snapcraft.yaml").write_text(src)
+        r = subprocess.run([sys.executable, str(SCRIPT), "--snapcraft", str(d / "snapcraft.yaml"),
+                            "--app", "t", "--plugs", "network"], capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        out = yaml.safe_load((d / "snapcraft.yaml").read_text())
+        self.assertEqual(out["parts"]["p"]["override-build"], "\n./a.sh\ncraftctl default\n")
+        self.assertEqual(out["apps"]["t"]["plugs"], ["network"])
