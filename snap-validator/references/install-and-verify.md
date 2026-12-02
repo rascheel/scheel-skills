@@ -348,23 +348,13 @@ If the base snap's shell inherits OCI glibc library paths, it will SIGSEGV on
 startup before any hook code runs. Remove both from `environment:` blocks and rely
 on RPATH embedding for library resolution.
 
-**Install hook caveat — `/etc/passwd` inode problem (core26/core24 base):**
-If the install hook creates a service user with `useradd`, that user may NOT be
-visible to the snap daemon at runtime, even though `useradd` succeeds. This is
-because:
-
-1. The snap namespace sets up a `tmpfs` at `/etc` and bind-mounts `/etc/passwd`
-   capturing the file's INODE at namespace setup time.
-2. `useradd` atomically replaces `/etc/passwd` via `rename()`, creating a NEW inode.
-3. All snap processes (including the daemon) see the OLD inode — the one without
-   the new user.
-
-**Symptom:** `find -user <serviceuser>` or `id <serviceuser>` returns "invalid user"
-inside the snap, even though `getent passwd <serviceuser>` works on the host.
-
-**Fix:** Use `libnss_wrapper.so` with a writable temp copy of `/etc/passwd`
-populated from the OCI image's own `/etc/passwd` (which already has the service
-user). See `snapcraft-author/references/system-usernames-guide.md §9` for full details.
+**A hook or wrapper that creates users is a packaging bug, not a confinement issue.**
+If `snap/hooks/*` or a wrapper calls `useradd`, `groupadd`, `usermod` or `userdel`, or
+drops privileges to a uid that isn't root or a declared `system-usernames` user (for
+example `setpriv --reuid 999`, or `gosu <image-user>`), record it in `devmode_notes[]`:
+it may work in devmode and fail under strict confinement or on Ubuntu Core. Don't
+suggest a plug for it. The fix is `system-usernames: _daemon_` plus `setpriv`
+(`snapcraft-author/references/system-usernames-guide.md` §9).
 
 ### Step 2: Observe denials with snappy-debug
 

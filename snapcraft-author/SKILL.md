@@ -16,7 +16,7 @@ description: >
 license: "Apache-2.0"
 metadata:
   author: "Canonical"
-  version: "2.5.0"
+  version: "2.5.1"
   summary: "Reads snap-analysis.json and generates snapcraft.yaml, hooks, and a packaging guide, then builds the snap; renders OCI recipes when the analysis has an oci key."
   tags:
     - snap
@@ -265,8 +265,9 @@ the affected part before rebuilding when a part-run script changes. **Never writ
 using `references/content-interface-guide.md` — provider declares a `content` slot exposing
 `$SNAP_COMMON/<subpath>`; consumer declares a matching `content` plug with `target:
 $SNAP_COMMON/<subpath>`. Honor the **double-bind rule**: do not add a `layout:` for the same
-path a content plug's `target` resolves to. Do not set `default-provider` for locally-built
-snaps.
+path a content plug's `target` resolves to. Set `default-provider` only when the provider snap is
+published in the Store; while it's built locally, leave it out (snapcraft would try to
+install it at build time) and document the manual `snap connect`.
 
 **6. Render `configure`/`install` hook bodies** from `oci.config_options[]` per the "OCI
 operator-configuration hook bodies" section of `references/snap-hooks-reference.md` (built

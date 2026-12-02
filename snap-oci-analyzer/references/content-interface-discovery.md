@@ -57,8 +57,9 @@ Record one fact per role. Provider and consumer entries must use the same
 - The consumer target is empty until an operator runs `snap connect`.
 - Do not add a `layout:` whose target resolves to the same path as a consumer content
   plug. This double bind leaves the application with an empty directory.
-- Do not set `default-provider` for locally built snaps; document the manual connection
-  instead.
+- Record `default-provider` only when the provider snap is published in the Store
+  (snapd then installs it automatically). While it's built locally, leave it out and
+  document the manual connection: snapcraft installs default providers at build time.
 
 `snapcraft-author` renders these facts. Read its
 `snapcraft-author/references/content-interface-guide.md` for the exact slot/plug YAML and runtime

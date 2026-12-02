@@ -67,14 +67,21 @@ apps:
       - my-data               # declare the plug on the app to enable it
 ```
 
-- `target` must be a path under `$SNAP_COMMON` or `$SNAP_DATA`.
-- Do **not** set `default-provider` when building inside LXD. Snapcraft will
-  attempt to install the named provider snap into the LXD build container,
-  which will fail if the snap is not published on the store:
+- `target` must start with `$SNAP`, `$SNAP_DATA` or `$SNAP_COMMON` (snapd
+  `interfaces/builtin/content.go`). Use `$SNAP/<dir>` for read-only content such as
+  libraries or themes (the target directory must exist in the snap), and
+  `$SNAP_DATA`/`$SNAP_COMMON` for writable content.
+- **Set `default-provider: <snap>` when the provider is published in the Store.** snapd
+  then installs the provider automatically when the consumer is installed, which matters
+  on unattended Ubuntu Core devices. snapcraft also installs it as a build snap in every
+  build environment, so **leave it out only while the provider is unpublished**.
+  Otherwise the build fails with:
   ```
   'my-provider' does not exist or is not available on channel 'latest/stable'.
   ```
-  Connect the plug manually after install instead (see [Connecting](#connecting)).
+  In that case connect the plug manually after install (see [Connecting](#connecting)),
+  and add `default-provider` once the provider is published. It takes a snap name only:
+  snapcraft rejects a channel (`provider/stable`).
 - The `target` directory is empty until the content interface is connected.
   The consumer app must not assume the directory is populated at install time;
   check for the provider's presence before reading shared files.
