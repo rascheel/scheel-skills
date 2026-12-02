@@ -62,8 +62,11 @@ export SNAPCRAFT_STORE_CREDENTIALS="<exported-credentials>"
 
 Export credentials with:
 ```bash
-snapcraft export-login --snaps=<name> --channels=<channels> exported.txt
+snapcraft export-login --snaps=<name> --channels=<channels> \
+  --acls=package_access,package_push,package_release --expires=<YYYY-MM-DD> exported.txt
 ```
+For a full CI workflow (GitHub Actions with `canonical/action-build` and
+`canonical/action-publish`), see `references/ci-cd.md`.
 
 ### Token Permissions
 
@@ -72,7 +75,7 @@ Tokens can be scoped with the following permissions relevant to publishing:
 | Permission | Allows |
 |------------|--------|
 | `package_register` | Register new snap names |
-| `package_upload` | Upload .snap files |
+| `package_push` | Upload .snap files |
 | `package_release` | Release revisions to channels |
 | `package_access` | View snap details, channel maps |
 | `package_update` | Update snap metadata |

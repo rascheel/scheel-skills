@@ -133,18 +133,22 @@ fi
 
 ## Hook: remove
 
-**When to add:** The app needs to clean up persistent system state on uninstall (e.g., remove a system user it created, revoke certificates, clean up `/etc` via layout).
+**When to add:** Rarely. Use it only when the app holds state **outside** the snap that
+it can release over an interface, such as deregistering the device from a remote service
+or revoking a certificate it issued.
 
-**When NOT to add:** Snapd automatically removes `$SNAP_DATA` and `$SNAP_COMMON` on removal. Most apps don't need this.
+**When NOT to add:** snapd removes `$SNAP`, `$SNAP_DATA` and `$SNAP_COMMON` on
+removal, so most snaps need nothing here. A remove hook is never the place to undo host
+changes, because a strict snap shouldn't make any: no `userdel` (snaps don't create users;
+see `snapcraft-author/references/system-usernames-guide.md` §9) and no cleaning of `/etc`
+(layouts disappear with the snap).
 
 ```bash
 #!/bin/bash
 set -e
 
-# Remove a system user created during install
-if id "my-app" &>/dev/null; then
-    userdel my-app 2>/dev/null || true
-fi
+# Best effort: tell the fleet server this device is gone. Never fail the removal.
+"$SNAP/bin/my-app" deregister --timeout 10 || true
 ```
 
 ---
@@ -225,7 +229,8 @@ rm -f $SNAP_COMMON/pre-refresh-backup.db
 ```bash
 # Read a snap option
 snapctl get port                    # → 8080
-snapctl get -d .                    # → all options as JSON
+snapctl get                         # → all options as a JSON document
+snapctl get -d port                 # → {"port": 8080}, a document even for one key
 
 # Write a snap option
 snapctl set port=9090
@@ -237,8 +242,9 @@ snapctl start my-app.my-daemon
 snapctl stop my-app.my-daemon
 snapctl restart my-app.my-daemon
 
-# Read snap info
-snapctl get --slot my-slot key      # read from a connected slot
+# Interface attributes, only inside interface hooks (connect-/prepare-plug-*, -slot-*)
+snapctl get :my-plug attr           # read from this snap's end of the connection
+snapctl get :my-plug --slot attr    # read the connected slot's value
 ```
 
 ---

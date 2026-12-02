@@ -29,7 +29,7 @@ The pipeline SHALL exchange the packaging specification through a single `snap-a
 - **THEN** it treats the input as a source-code project, regardless of `schema_version`
 
 ### Requirement: Validation results file
-The validator SHALL report results in `snap-validation-results.json` in the project root, conforming to `schema/snap-validation-results.schema.json`. Failures that are not confinement denials, whether found before the snap runs (such as a missing `.snap`) or while exercising it (such as a rejected `snap set`), MUST be reported as `diagnostics[]` entries with a machine-readable `code` and a human-readable `message`, and MUST NOT appear in `denials[]`. Any diagnostic MUST make `clean` false.
+The validator SHALL report results in `snap-validation-results.json` in the project root, conforming to `schema/snap-validation-results.schema.json`. Failures that are not confinement denials, whether found before the snap runs (such as a missing `.snap`) or while exercising it (such as a rejected `snap set`), MUST be reported as `diagnostics[]` entries with a machine-readable `code` and a human-readable `message`, and MUST NOT appear in `denials[]`. Any diagnostic MUST make `clean` false. From schema 1.3 each denial MAY carry a `disposition` (`fix`, `expected`, `investigate`) and a `reason`; `interface_suggestion` MAY be null when no interface allows the access; a denial without a disposition MUST be treated as `fix`; `clean: true` MUST allow only `expected` denials.
 
 #### Scenario: Missing snap artifact
 - **WHEN** validation runs and no `.snap` file exists
@@ -40,6 +40,10 @@ The validator SHALL report results in `snap-validation-results.json` in the proj
 - **THEN** `snap-validation-results.json` has `clean: false` and a `diagnostics[]` entry with code `config-set-failed` whose message contains snapd's error
 - **AND** the failure does not appear in `denials[]`
 
+#### Scenario: Clean run with an expected denial
+- **WHEN** results have `clean: true` and one denial with `disposition: expected`, a reason and `interface_suggestion: null`
+- **THEN** the results conform to the schema
+
 ### Requirement: Single writer of the manifest
 Within a pipeline run, `snapcraft-author` SHALL be the only skill that creates or modifies `snap/snapcraft.yaml`. Analyzers MUST record facts only, and the validator MUST only report.
 
@@ -49,15 +53,15 @@ Within a pipeline run, `snapcraft-author` SHALL be the only skill that creates o
 - **AND** `snap/snapcraft.yaml` is unchanged until `snapcraft-author` runs in patch mode
 
 ### Requirement: Additive schema evolution
-Schema version bumps SHALL be additive: a new version MAY only add optional fields, so earlier producers and consumers keep interoperating. Analysis versions are `1.0`, `1.1` (`oci` block), `1.2` (top-level `target_arch`) and `1.3` (top-level `config_options`); results versions are `1.0`, `1.1` and `1.2` (`config_check`). Producers SHALL write the current version (`1.3` analysis, `1.2` results) whatever fields they populate; consumers MUST accept every supported version.
+Schema version bumps SHALL be additive: a new version MAY only add optional fields, so earlier producers and consumers keep interoperating. Analysis versions are `1.0`, `1.1` (`oci` block), `1.2` (top-level `target_arch`), `1.3` (top-level `config_options`), `1.4` (`snap.base_reason`, `snap.target_os`, `snap.target_os_reason`, `apps[].extensions`), `1.5` (`build.plugin_reason`) and `1.6` (`apps[].service`); results versions are `1.0`, `1.1` and `1.2` (`config_check`). Producers SHALL write the current version (`1.6` analysis, `1.2` results) whatever fields they populate; consumers MUST accept every supported version.
 
 #### Scenario: Consumer reads an older analysis
 - **WHEN** `snapcraft-author` reads a schema `1.0` analysis
-- **THEN** it packages the snap exactly as it would a `1.3` analysis that has no `oci` block, no `target_arch` and no `config_options`
+- **THEN** it packages the snap exactly as it would a `1.6` analysis that has no `oci` block, no `target_arch`, no `config_options`, no `target_os`, no extensions no `plugin_reason` and no service settings
 
 #### Scenario: Host build from either analyzer
 - **WHEN** either analyzer writes an analysis with no target architecture and no snap options
-- **THEN** its `schema_version` is `"1.3"`
+- **THEN** its `schema_version` is `"1.6"`
 
 ### Requirement: Single source of target architecture
 An analysis SHALL carry at most one target architecture: `oci.target_arch` for container input, or top-level `target_arch` for a source build aimed at a non-host architecture. The two MUST NOT both be set. A null or absent value means build for the host architecture. Allowed values are `amd64`, `arm64`, `armhf`, `i386`, `ppc64el`, `s390x` and `riscv64`.
@@ -105,3 +109,37 @@ An analysis that records any snap option, in top-level `config_options[]` or in 
 #### Scenario: No snap options
 - **WHEN** an analysis has no `config_options[]` and an empty or absent `oci.config_options[]`
 - **THEN** the rule places no requirement on `hooks[]`
+
+### Requirement: Ubuntu Core targets are strict and use no desktop extensions
+An analysis with `snap.target_os: ubuntu-core` MUST have `snap.confinement: strict`, and no entry in `apps[]` may list an extension other than `gpu`, the extension the `canonical/iot-example-graphical-snap` pattern uses to provide the GPU libraries. An analysis without `snap.target_os` SHALL be treated as `ubuntu`. `schema/snap-analysis.schema.json` SHALL express both rules, and `schema/validate_contracts.py` MUST enforce them with or without the `jsonschema` library.
+
+#### Scenario: Classic snap for Ubuntu Core
+- **WHEN** an analysis has `snap.target_os: ubuntu-core` and `snap.confinement: classic`
+- **THEN** `schema/validate_contracts.py` rejects it with exit code `1`, with or without the `jsonschema` library
+
+#### Scenario: Desktop extension on Ubuntu Core
+- **WHEN** an analysis has `snap.target_os: ubuntu-core` and an app with `extensions: ["gpu", "gnome"]`
+- **THEN** `schema/validate_contracts.py` rejects it with exit code `1`
+
+#### Scenario: gpu extension on Ubuntu Core
+- **WHEN** an analysis has `snap.target_os: ubuntu-core` and a graphical app with `extensions: ["gpu"]`
+- **THEN** it validates
+
+#### Scenario: Older analysis without a target
+- **WHEN** a schema `1.3` analysis has no `snap.target_os`
+- **THEN** it validates, and consumers treat it as `ubuntu`
+
+### Requirement: Service settings are snapcraft's keys, on service apps only
+`apps[].service` SHALL contain only snapcraft's app service keys (`install-mode`, `refresh-mode`, `restart-condition`, `restart-delay`, `stop-mode`, `stop-timeout`, `start-timeout`, `watchdog-timeout`, `success-exit-status`, `stop-command`, `reload-command`, `post-stop-command`, `timer`, `before`, `after`, `sockets`, `activates-on`, `bus-name`, `daemon-scope`), with the values snapcraft's schema allows, and MAY appear only on an app whose `daemon` is set. `schema/snap-analysis.schema.json` SHALL express these rules, and `schema/validate_contracts.py` MUST enforce them with or without the `jsonschema` library.
+
+#### Scenario: Unknown key
+- **WHEN** an app's `service` contains `kill-signal`
+- **THEN** `schema/validate_contracts.py` rejects the analysis with exit code `1`
+
+#### Scenario: Hours in a duration
+- **WHEN** an app's `service.stop-timeout` is `1h`
+- **THEN** `schema/validate_contracts.py` rejects the analysis with exit code `1`
+
+#### Scenario: Service settings on a command app
+- **WHEN** an app with `daemon: null` has a `service` object
+- **THEN** `schema/validate_contracts.py` rejects the analysis with exit code `1`

@@ -2,8 +2,8 @@
 """
 validate_contracts.py — LXD-free contract gate for the snap-builder pipeline.
 
-Validates snap-analysis.json (schema 1.0 through 1.3) and snap-validation-results.json
-(schema 1.0 through 1.2) against the documented shapes. It is the living definition of the "additive, optional-field" promise
+Validates snap-analysis.json (schema 1.0 through 1.6) and snap-validation-results.json
+(schema 1.0 through 1.3) against the documented shapes. It is the living definition of the "additive, optional-field" promise
 between snap-analyzer / snap-oci-analyzer, snapcraft-author, and snap-validator.
 
 Usage:
@@ -27,6 +27,7 @@ built-in structural checker so the gate runs in CI/pre-commit with no extra deps
 import argparse
 import json
 import os
+import re
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -47,8 +48,8 @@ def _validate_with_jsonschema(instance, schema):
 
 
 def _fallback_check(instance, schema, path="$"):
-    """Minimal draft-07 subset: required, type, enum, const, if/then, allOf, nested
-    properties/items, contains and minItems.
+    """Minimal draft-07 subset: required, type, enum, const, pattern, if/then, allOf,
+    nested properties/items, additionalProperties (false or a schema), contains, minItems and maxItems.
 
     Not a full validator — it catches the structural breakages this gate cares about
     (missing required keys, wrong scalar types, bad enum values) without a dependency.
@@ -83,7 +84,19 @@ def _fallback_check(instance, schema, path="$"):
     ):
         errors.append(f"{path}: expected {schema['const']!r}, got {instance!r}")
 
+    if "pattern" in schema and isinstance(instance, str) and not re.search(schema["pattern"], instance):
+        errors.append(f"{path}: {instance!r} does not match pattern {schema['pattern']!r}")
+
     if isinstance(instance, dict):
+        if schema.get("additionalProperties") is False:
+            for key in instance:
+                if key not in schema.get("properties", {}):
+                    errors.append(f"{path}: unexpected key '{key}'")
+        elif isinstance(schema.get("additionalProperties"), dict):
+            extra = schema["additionalProperties"]
+            for key, value in instance.items():
+                if key not in schema.get("properties", {}):
+                    errors += _fallback_check(value, extra, f"{path}.{key}")
         for req in schema.get("required", []):
             if req not in instance:
                 errors.append(f"{path}: missing required key '{req}'")
@@ -104,6 +117,8 @@ def _fallback_check(instance, schema, path="$"):
                 errors += _fallback_check(item, schema["items"], f"{path}[{i}]")
         if "minItems" in schema and len(instance) < schema["minItems"]:
             errors.append(f"{path}: expected at least {schema['minItems']} item(s), got {len(instance)}")
+        if "maxItems" in schema and len(instance) > schema["maxItems"]:
+            errors.append(f"{path}: expected at most {schema['maxItems']} item(s), got {len(instance)}")
         if "contains" in schema and not any(
             not _fallback_check(item, schema["contains"]) for item in instance
         ):
@@ -176,8 +191,14 @@ def main():
             (os.path.join(ex, "snap-analysis.source.json"), analysis_schema, "analysis (source)", True),
             (os.path.join(ex, "snap-analysis.source-options.json"), analysis_schema,
              "analysis (source, snap options)", True),
+            (os.path.join(ex, "snap-analysis.source-nil.json"), analysis_schema,
+             "analysis (source, nil plugin)", True),
+            (os.path.join(ex, "snap-analysis.ubuntu-core-graphical.json"), analysis_schema,
+             "analysis (ubuntu-core, graphical)", True),
             (os.path.join(ex, "snap-validation-results.oci.json"), results_schema, "results (oci)", True),
             (os.path.join(ex, "snap-validation-results.source.json"), results_schema, "results (source)", True),
+            (os.path.join(ex, "snap-validation-results.expected-denials.json"), results_schema,
+             "results (clean with expected denials)", True),
             (os.path.join(ex, "snap-validation-results.failure.json"), results_schema, "results (failure)", True),
             (os.path.join(ex, "snap-validation-results.config-failure.json"), results_schema,
              "results (config-set-failed)", True),
@@ -185,6 +206,24 @@ def main():
              "invalid analysis (source options, no configure hook)", False),
             (os.path.join(bad, "snap-analysis.oci-options-no-configure.json"), analysis_schema,
              "invalid analysis (oci options, no configure hook)", False),
+            (os.path.join(bad, "snap-analysis.ubuntu-core-classic.json"), analysis_schema,
+             "invalid analysis (ubuntu-core, classic confinement)", False),
+            (os.path.join(bad, "snap-analysis.ubuntu-core-extension.json"), analysis_schema,
+             "invalid analysis (ubuntu-core, desktop extension)", False),
+            (os.path.join(bad, "snap-analysis.service-unknown-key.json"), analysis_schema,
+             "invalid analysis (service, unknown key)", False),
+            (os.path.join(bad, "snap-analysis.service-hours-duration.json"), analysis_schema,
+             "invalid analysis (service, duration in hours)", False),
+            (os.path.join(bad, "snap-analysis.service-on-command-app.json"), analysis_schema,
+             "invalid analysis (service on a command app)", False),
+            (os.path.join(bad, "snap-analysis.build-environment-not-string.json"), analysis_schema,
+             "invalid analysis (build_environment value not a string)", False),
+            (os.path.join(bad, "snap-validation-results.clean-with-fix-denial.json"), results_schema,
+             "invalid results (clean with a fix denial)", False),
+            (os.path.join(bad, "snap-validation-results.expected-without-reason.json"), results_schema,
+             "invalid results (expected denial without a reason)", False),
+            (os.path.join(bad, "snap-validation-results.fix-without-interface.json"), results_schema,
+             "invalid results (fix denial without an interface)", False),
         ]
     if args.analysis:
         checks.append((args.analysis, analysis_schema, f"analysis ({args.analysis})", True))

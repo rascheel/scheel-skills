@@ -1,0 +1,58 @@
+{
+  "schema_version": "1.6",
+  "target_arch": null,
+  "project": {
+    "name": "hello-cli",
+    "version": "1.0.0",
+    "summary": "A tiny example CLI",
+    "description": "Source-code case: no oci block.",
+    "license": "MIT",
+    "grade": "stable"
+  },
+  "snap": {
+    "base": "core26",
+    "confinement": "strict",
+    "classic_reason": null,
+    "base_reason": "default: nothing in the repository points to an Ubuntu release",
+    "target_os": "ubuntu",
+    "target_os_reason": "default: no Ubuntu Core signal in the repository"
+  },
+  "build": {
+    "plugin": "go",
+    "plugin_reason": "go plugin: standard module layout, plain go build",
+    "plugin_config": {},
+    "build_packages": [],
+    "build_snaps": [
+      "go/latest/stable"
+    ],
+    "build_environment": {
+      "CGO_ENABLED": 0
+    },
+    "stage_packages": [],
+    "override_build_extra": null
+  },
+  "apps": [
+    {
+      "name": "hello-cli",
+      "command": "bin/hello",
+      "daemon": null,
+      "plugs": [
+        "network"
+      ],
+      "environment": {}
+    }
+  ],
+  "hooks": [],
+  "layouts": {},
+  "interfaces": [
+    {
+      "name": "network",
+      "apps": [
+        "hello-cli"
+      ],
+      "auto_connected": true,
+      "reason": "Outbound HTTP."
+    }
+  ],
+  "notes": []
+}

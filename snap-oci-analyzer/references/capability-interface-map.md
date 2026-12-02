@@ -61,7 +61,7 @@ and `ambient`, find the row below and record:
 | `CAP_CHOWN` | *(restricted under strict confinement — use `chmod` instead)* | Root inside a strict snap **cannot** `chown` files to a different UID/GID; the AppArmor profile denies `CAP_CHOWN` for foreign UIDs. `chown _daemon_:root "$DIR"` silently fails or returns `Permission denied`. Use `chmod go+rwX` to grant a privilege-dropped user access to root-owned dirs. Ownership changes between snap-owned paths (root→root) work normally |
 | `CAP_FOWNER` | *(none — default within snap)* | Available for snap-owned files |
 | `CAP_FSETID` | *(none — default within snap)* | Set-UID/set-GID bits |
-| `CAP_MKNOD` | `device-control` | Create device nodes; requires store review |
+| `CAP_MKNOD` | *(not available to ordinary strict snaps)* | Device nodes come from the system; plug the interface for the device instead |
 | `CAP_SYS_CHROOT` | *(drop — not grantable)* | Use snap's own mount namespace instead |
 | `CAP_LINUX_IMMUTABLE` | *(drop — not grantable)* | Immutable flag on files |
 | `CAP_LEASE` | *(drop — rarely needed)* | File leases |
@@ -72,13 +72,13 @@ and `ambient`, find the row below and record:
 
 | Capability | Snap interface / construct | Notes |
 |---|---|---|
-| `CAP_SYS_ADMIN` | `system-observe` or custom confinement | Very broad; avoid if possible; requires store review |
+| `CAP_SYS_ADMIN` | *(no interface grants it on its own)* | Find the operation behind it (mounting → `mount-control`, tracing → `system-trace`, …) |
 | `CAP_SYS_BOOT` | *(not grantable via interface)* | Reboot; not available in strict confinement |
-| `CAP_SYS_MODULE` | *(not grantable via interface)* | Load kernel modules; requires classic confinement |
-| `CAP_SYS_RAWIO` | `raw-io` | Raw I/O port access |
+| `CAP_SYS_MODULE` | `kernel-module-control` (privileged) | Or declare the modules with `kernel-module-load`, which snapd loads; prefer that |
+| `CAP_SYS_RAWIO` | `io-ports-control` (I/O ports) or `block-devices` (raw disks) | Depends on what the app does with it |
 | `CAP_SYS_TIME` | `time-control` | Set system clock |
 | `CAP_SYS_RESOURCE` | *(drop — usually not needed)* | Override resource limits |
-| `CAP_SYS_TTY_CONFIG` | `tty-control` | Virtual console configuration |
+| `CAP_SYS_TTY_CONFIG` | *(not available to ordinary strict snaps)* | Only display-server slots (`mir`, `wayland`, `x11`) get it |
 
 ---
 
@@ -96,10 +96,10 @@ and `ambient`, find the row below and record:
 
 | Capability | Snap interface / construct | Notes |
 |---|---|---|
-| `CAP_IPC_LOCK` | `ipc` | Lock memory (mlock) |
-| `CAP_IPC_OWNER` | `ipc` | Bypass IPC permission checks |
+| `CAP_IPC_LOCK` | *(drop)* | `mlock` within `RLIMIT_MEMLOCK` needs no capability; no general interface grants it |
+| `CAP_IPC_OWNER` | *(drop — not grantable)* | Bypass IPC permission checks |
 | `CAP_SYS_PACCT` | *(drop)* | Process accounting; rarely needed |
-| `CAP_BLOCK_SUSPEND` | `block-devices` or `power-control` | Depends on exact usage |
+| `CAP_BLOCK_SUSPEND` | *(drop — not grantable)* | No snapd interface grants it |
 
 ---
 

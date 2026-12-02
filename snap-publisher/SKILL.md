@@ -1,17 +1,14 @@
 ---
 name: snap-publisher
 description: >
-  Guides interactive publishing of snap packages to the Snap Store. Handles uploading new
-  .snap files, registering snap names, releasing revisions to channels, and promoting
-  existing revisions between channels. Operates hand-in-hand with the user, confirming
-  every mutation before execution. Does NOT build snaps — assumes a .snap artifact already
-  exists. WHEN: publish snap, upload snap to store, release snap, snap store upload,
-  snapcraft upload, snapcraft release, promote snap revision, snap channel release,
-  push snap to store, snap store publish, register snap name, snap store channel map.
+  Publishes an existing .snap to the Snap Store with the user: registers
+  the name, uploads, releases to channels and promotes revisions, confirming every change
+  first. Doesn't build snaps. WHEN: publish, upload or release a snap, promote a snap
+  revision between channels.
 license: "Apache-2.0"
 metadata:
   author: "Canonical"
-  version: "1.0.1"
+  version: "1.1.0"
   summary: "Interactively publishes, releases, and promotes snap packages to the Snap Store with user confirmation at every step."
   tags:
     - snap
@@ -40,6 +37,8 @@ Determine the user's goal:
 
 1. **Uploading a new or updated .snap file?** → Follow §1 Upload & Release Workflow
 2. **Promoting an existing revision to a new channel?** → Follow §2 Promotion Workflow
+3. **Setting up CI to build or publish automatically?** → Read `references/ci-cd.md` and
+   write the workflow with the user; CI publishes to `edge` only
 
 ---
 
@@ -374,3 +373,6 @@ Once included, you can upload and release to this store.
 
 For detailed information about the Snap Store channel model, tracks, and API:
 → Read `references/snap-store-publishing.md`
+
+For building and publishing from CI (GitHub Actions, credentials, other architectures):
+→ Read `references/ci-cd.md`

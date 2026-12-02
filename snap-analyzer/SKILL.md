@@ -1,18 +1,14 @@
 ---
 name: snap-analyzer
 description: >
-  Scans an existing application codebase and produces a snap-analysis.json file that
-  captures everything needed to package the app as a snap: language/runtime, build system,
-  entry points, system resource requirements, snap plugin recommendation, interface list,
-  hook requirements, confinement type, and layout needs. Does NOT write snapcraft.yaml —
-  its output is consumed by the snapcraft-author skill. WHEN: analyze snap requirements,
-  snap analysis, scan for snap interfaces, identify snap plugs, snap project analysis,
-  pre-packaging scan, snap dependency discovery, snap confinement analysis, snap interface
-  mapping, prepare snap packaging.
+  Pipeline stage, normally run by snap-builder. Scans a source-code project
+  and writes snap-analysis.json: base, target OS, plugin, apps, interfaces, hooks, layouts
+  and confinement. Never writes snapcraft.yaml. WHEN: analyze a project for snap
+  packaging, which snap interfaces or plugs does this need.
 license: "Apache-2.0"
 metadata:
   author: "Canonical"
-  version: "1.4.0"
+  version: "1.9.2"
   summary: "Scans a codebase and writes snap-analysis.json — a structured packaging specification consumed by snapcraft-author, including target_arch for cross-arch builds."
   tags:
     - snap
@@ -73,6 +69,42 @@ Record findings for:
 
 ---
 
+## Step 1b: Choose the Base and the Target OS
+
+**Inputs from the caller.** snap-builder may pass a base or a target OS the user chose.
+Use what it passes as-is, and record "user chose it" as the reason. Detect only what it
+didn't pass.
+
+**Base:** use the first of these that applies, and record it in `snap.base_reason`:
+
+1. **An existing manifest.** The `base:` of `snap/snapcraft.yaml`, `snapcraft.yaml` or
+   `.snapcraft.yaml` in the project. Reason: "existing snap/snapcraft.yaml declares core24".
+2. **The Ubuntu release the project targets.** See checklist §0 for the signals (CI runner
+   images, Dockerfile `FROM ubuntu:` lines, minimum library versions). Map 22.04 → `core22`,
+   24.04 → `core24`, 26.04 → `core26`. Reason: name the evidence, for example
+   "CI runs on ubuntu-24.04".
+3. **Otherwise `core26`.** Reason: "default: nothing in the repository points to an Ubuntu
+   release".
+
+Never record `core20` or older for a new snap; record `core22` as the oldest. If the
+evidence points to an older release, use `core22` and say why in `notes[]`.
+
+**Target OS:** record `snap.target_os` and `snap.target_os_reason`.
+
+- **`ubuntu-core`**: only for a real signal (checklist §0): gadget or model assertions in
+  the repository, Ubuntu Frame or `mir-kiosk` in the docs or config, or a graphical app
+  that upstream runs full screen as a service (a kiosk).
+- **`ubuntu`** (desktop or server): every other case.
+
+The target OS decides the rules for extensions, graphics and confinement in the steps
+below. **On `ubuntu-core`, also read `references/ubuntu-core-rules.md`** before deciding
+hooks, wrappers, layouts or config: it lists what a snap must not do on a Core device
+(create users, write host paths, rely on manual `snap connect`, …) and what to record
+instead. snap-builder shows the base and the target OS with their reasons to the user before
+packaging, so write reasons a person can check.
+
+---
+
 ## Step 2: Determine Confinement
 
 **Always default to `strict` confinement.** Classic confinement must only be considered
@@ -86,6 +118,11 @@ that cannot be known at packaging time?**
 | Compiler/toolchain, build systems, package managers | Yes — arbitrary host paths and tools |
 | CI/CD runners | Yes — arbitrary pipelines |
 | Image editors, media players, file managers, network tools | No — strict + interfaces is sufficient |
+
+**On an `ubuntu-core` target, classic is not an option.** Classic snaps don't run on
+Ubuntu Core, and the contract schema rejects the combination. Record `strict` and cover
+the app's needs with interfaces. If that isn't possible, say so in `notes[]` and in the
+report instead of offering classic.
 
 ### If classic confinement appears necessary
 
@@ -120,22 +157,73 @@ Set `grade: stable` for production-ready apps, `devel` for work-in-progress.
 
 ## Step 3: Select Plugin
 
-Choose the snapcraft plugin that best fits the build:
+**Policy: use the language plugin when the build is standard; otherwise use `nil`.**
 
-| Condition | Plugin |
+1. **Find the matching language plugin** for the build system (checklist §2 table: `go`,
+   `rust`, `python`/`uv`/`poetry`, `npm`, `cmake`, `meson`, `make`, `autotools`, …).
+2. **Use it when the project builds the ecosystem's standard way and the plugin's default
+   build step can stay.** Two things still count as keeping it:
+   - plugin keys in `build.plugin_config` (for example `go-buildtags`, `cmake-parameters`)
+   - extra steps **after** the default build (generating completions, fetching assets,
+     compiling grammars), recorded in `build.override_build_extra`. snapcraft-author emits
+     an `override-build` that runs `craftctl default` first and then those steps.
+3. **Use `nil` when the recipe would fight the plugin.** Any one of these is enough:
+   - the `override-build` would have to **replace** the plugin's build rather than run
+     after it
+   - the toolchain must come from somewhere the plugin doesn't take it from (a vendored or
+     pinned compiler the Makefile downloads, a version the plugin can't select)
+   - most installed files would need moving to a different layout after the plugin installs
+   - several build systems run in the one part
+
+   With `nil`, put the **whole** build in `build.override_build_extra`, installing into
+   `$CRAFT_PART_INSTALL`. (`craftctl default` does nothing under `nil`.)
+4. **Use `dump`** only for prebuilt binaries or files that need no build step (scripts,
+   assets).
+5. **Check the plugin exists for the base:** `snapcraft plugins --base <snap.base>` (snapcraft 9 renamed `list-plugins`).
+   If it isn't listed, use `nil` and say so in the reason.
+6. **Supply the toolchain the plugin expects.** Some plugins install nothing themselves
+   and fail if the tool is missing (craft-parts plugin docs):
+
+   | Plugin | Record |
+   |---|---|
+   | `go` | `build.build_snaps: ["go/latest/stable"]` (newer Go builds older `go.mod` versions), or the `go/<x.y>/stable` track if the project pins a toolchain |
+   | `meson` | `meson` and `ninja-build` in `build.build_packages` |
+   | `dotnet` | the `dotnet-sdk` snap in `build.build_snaps` |
+   | `maven`, `gradle` | a JDK (`openjdk-<n>-jdk-headless`) in `build.build_packages`, plus `maven`/`gradle` unless the project ships its wrapper (`mvnw`, `gradlew`) |
+   | `npm` | `npm-include-node: true` and `npm-node-version` in `build.plugin_config`, or Node from another source |
+
+   `rust`, `make`, `autotools`, `cmake` and the Python plugins bring what they need.
+7. **Carry the upstream build's flags.** When upstream's build passes something the
+   plugin's default build doesn't (a Makefile's `-ldflags -X main.version=…`, a feature
+   flag, a `CGO_ENABLED=0`), record it in `build.build_environment` as the plugin's own
+   variable, for example `{"GOFLAGS": "-ldflags=-X=main.version=$SNAPCRAFT_PROJECT_VERSION"}`.
+   snapcraft exports the project version as `$SNAPCRAFT_PROJECT_VERSION` before the part's
+   environment, so the version stays in one place. Name the upstream source in `notes[]`.
+
+**Always record `build.plugin_reason`**: the plugin, then the fact that decided it.
+- "go plugin: standard module layout, plain go build"
+- "rust plugin: standard cargo build; completions generated after it"
+- "nil: the Makefile downloads a pinned Go toolchain; the go plugin's build step would be
+  replaced"
+- "dump: prebuilt release binaries"
+
+Don't choose `nil` because it feels more explicit, and don't choose a plugin just because
+its build file is present. The question is whether the plugin's default build stays.
+
+**Ship the licenses of compiled-in dependencies.** Debian packages bring their own
+`usr/share/doc/*/copyright`, but Go and Rust binaries and bundled JavaScript (one minified
+bundle, no `node_modules` shipped) compile their dependencies in, so those licenses
+would be missing from the snap. Append a step to `build.override_build_extra` that writes
+them to `$CRAFT_PART_INSTALL/usr/share/doc/<snap-name>/`, and say so in `notes[]`:
+
+| Build | Step (confirm the tool's current usage before relying on it) |
 |---|---|
-| Go module project (`go.mod` present) | `go` |
-| Python project (`setup.py` / `pyproject.toml`) | `python` |
-| Node.js project (`package.json`) | `npm` |
-| CMake project (`CMakeLists.txt`) | `cmake` |
-| Meson project (`meson.build`) | `meson` |
-| Rust/Cargo project (`Cargo.toml`) | `rust` |
-| Non-standard or multi-stage build | `nil` with explicit `override-build` commands |
-| Pre-built binaries / scripts only | `dump` |
+| Go | `install -Dm644 LICENSE "$CRAFT_PART_INSTALL/usr/share/doc/<snap-name>/LICENSE"` (the project's own license file), then `go run github.com/google/go-licenses/v2@v2.0.1 save ./... --ignore <module path from go.mod> --save_path="$CRAFT_PART_INSTALL/usr/share/doc/<snap-name>/third-party"`. The `--ignore` skips the project's own module, whose license is shipped directly: go-licenses fails the build on license text it can't classify. Keep that failure for third-party modules: a dependency whose license can't be identified needs a person to look at it |
+| Rust | `cargo install --locked --features cli cargo-about --root "$CRAFT_PART_BUILD/.tools"`, then `PATH="$CRAFT_PART_BUILD/.tools/bin:$PATH" cargo about init` (only if `about.toml` is absent) and `… cargo about generate about.hbs > "$CRAFT_PART_INSTALL/usr/share/doc/<snap-name>/third-party-licenses.html"` |
+| Bundled JS | `npx --yes license-checker --production --csv --out "$CRAFT_PART_INSTALL/usr/share/doc/<snap-name>/third-party-licenses.csv"` (unmaintained since 2024; prefer the bundler's own license plugin if the project has one) |
 
-If post-build steps are needed on top of a language plugin (e.g. fetching assets,
-compiling grammars), note them in `build.override_build_extra` — snapcraft-author will add an
-`override-build` that calls `craftctl default` first then appends the extra steps.
+Skip it when the dependencies ship as separate files that carry their own licenses
+(`node_modules`, Python site-packages, Debian packages).
 
 ---
 
@@ -144,11 +232,53 @@ compiling grammars), note them in `build.override_build_extra` — snapcraft-aut
 For each system resource identified in Step 1, find the corresponding snap interface.
 Consult `references/snap-interfaces-catalog.md`.
 
+**Device agents.** If the app manages other snaps or the device (installs or refreshes
+snaps, applies fleet configuration, reads the model or serial, schedules updates), read
+`references/device-agents.md` first. Prefer `snapctl` and the narrowest interface. Record
+`snapd-control` only when the app must drive the snapd API, and add a `notes[]` entry
+saying it needs a Store grant before the snap can even be installed.
+
+**Hard integrations.** For audio, printing, Bluetooth, NetworkManager/ModemManager or
+desktop integration, read `references/runtime-integration.md`: the interface alone isn't
+enough (stage the client libraries; on Ubuntu Core another snap must provide the slot).
+
 For each interface record:
 - The interface name
 - Which app(s) require it
 - Whether it auto-connects (AC) or requires a manual `snap connect` (MC)
 - The detection reason (one sentence)
+
+### Extensions and graphics depend on the target OS
+
+Record extensions per app in `apps[].extensions` (omit it, or use `[]`, for none).
+snapcraft-author renders exactly what you list and never adds one.
+
+**`ubuntu` target (desktop or server):**
+- For a GUI app, list the desktop extension that matches its toolkit and the chosen base:
+  `gnome` for GTK, `kde-neon-6` for Qt6, `kde-neon` for Qt5 (check checklist §5 for the
+  base each one supports).
+- If no extension supports that toolkit on the chosen base, stage the toolkit libraries in
+  `build.stage_packages` instead. Record in `notes[]` that no matching extension exists.
+  Never fall back to an extension built for another base.
+- Interfaces as usual (`wayland`, `x11`, `opengl`, `desktop`, …).
+
+**`ubuntu-core` target:**
+- **No desktop extensions** (`gnome`, `kde-neon`, `kde-neon-6`, …). The only extension
+  allowed is `gpu`, and the schema rejects any other.
+- Stage toolkit libraries in `build.stage_packages`.
+- **A graphical app follows `references/ubuntu-core-graphics.md`** (built from
+  `canonical/iot-example-graphical-snap`):
+  - `extensions: ["gpu"]` and plugs `opengl` and `wayland`. Never `opengl` alone.
+  - A command app plus a service app named `daemon`, both running the same command. This
+    is the pattern's own exception to the app-type rule in checklist §4a.
+  - The `daemon` boolean snap option (`source: "snapctl"`, default `null`, because the
+    install hook decides it from the device), with `install` and `configure` in `hooks`.
+  - The toolkit's stage packages, environment and layouts from the reference's toolkit
+    table.
+  - In `notes[]`, name the example branch you followed (for example
+    `26/main + 26/GTK3-mastermind`).
+- If the reference has no example for the chosen base, record that in `notes[]` and don't
+  invent plug names.
 
 ---
 
@@ -181,7 +311,7 @@ Write the file to the project-scoped `/tmp` path (`/tmp/snap-analysis-$(basename
 
 ```json
 {
-  "schema_version": "1.3",
+  "schema_version": "1.6",
   "project": {
     "name": "<snap-name>",
     "version": "<version>",
@@ -191,14 +321,20 @@ Write the file to the project-scoped `/tmp` path (`/tmp/snap-analysis-$(basename
     "grade": "stable | devel"
   },
   "snap": {
-    "base": "core24",
+    "base": "<core22 | core24 | core26, from Step 1b>",
+    "base_reason": "<where the base came from>",
+    "target_os": "ubuntu | ubuntu-core",
+    "target_os_reason": "<the evidence, or that the user chose it>",
     "confinement": "strict | classic",
     "classic_reason": "<explanation or null>"
   },
   "build": {
     "plugin": "<plugin name>",
+    "plugin_reason": "<plugin: the fact that decided it>",
     "plugin_config": {},
     "build_packages": [],
+    "build_snaps": [],
+    "build_environment": {},
     "stage_packages": [],
     "override_build_extra": null
   },
@@ -208,7 +344,9 @@ Write the file to the project-scoped `/tmp` path (`/tmp/snap-analysis-$(basename
       "command": "<path/to/binary>",
       "daemon": null,
       "plugs": ["<interface-name>"],
-      "environment": {}
+      "environment": {},
+      "extensions": [],
+      "service": { "<snapcraft service key>": "<value from the upstream unit>" }
     }
   ],
   "hooks": ["<hook-name>"],
@@ -243,13 +381,22 @@ Write the file to the project-scoped `/tmp` path (`/tmp/snap-analysis-$(basename
   apps. Follow checklist §4a: a command app by default, a service app only for a real
   signal. When both apply, name the command app after the binary and the service app
   `daemon`
+- `apps[].service`: service apps only, and only the keys an upstream unit, timer, socket
+  or documented behavior states (checklist §4b table). Omit it when upstream states none,
+  so snapd's defaults apply. Name the source in `notes[]`
 - `apps[].command` for a command app: the binary, or a wrapper that ends in
   `exec "$SNAP/<path>/<binary>" "$@"`. Never hardcode a path or flag the user chooses per
-  run; describe any wrapper in `notes[]`
+  run; describe any wrapper in `notes[]`. A service app's `command` is different: it copies
+  the upstream unit's `ExecStart`, flags included
 - `apps[].plugs`: declare `home` / `removable-media` only on apps that can reach
   user-chosen paths
 - `apps[].plugs`: list only interface names, not full plug definitions
+- `build.plugin_reason`: always set (Step 3)
+- `build.override_build_extra`: steps after the plugin's default build, or, with `nil`, the
+  whole build
 - `build.plugin_config`: plugin-specific keys (e.g. `{"go-importpath": "..."}` for the go plugin)
+- `build.build_snaps`: build-time snaps, mainly the toolchain the plugin expects (Step 3, item 6). Prefer `build_packages` for anything else
+- `build.build_environment`: variables for the part's build (Step 3, item 7); values may reference `$SNAPCRAFT_PROJECT_VERSION`
 - `layouts`: only include when the app hardcodes paths outside of snap-writable locations
 - `hooks`: empty array `[]` when no hooks are needed; must contain `configure` whenever
   `config_options` is non-empty
@@ -265,9 +412,20 @@ Write the file to the project-scoped `/tmp` path (`/tmp/snap-analysis-$(basename
   unless a non-host architecture was explicitly requested). When the caller
   (`snap-builder`'s Phase 0.1a) provides a target architecture, or the user names one
   directly, record it as one of `amd64`/`arm64`/`armhf`/`i386`/`ppc64el`/`s390x`/`riscv64`
-- `schema_version`: always `"1.3"`, whichever optional fields are populated
+- `snap.base`, `snap.base_reason`, `snap.target_os`, `snap.target_os_reason`: always set,
+  from Step 1b. Never set a `build-base` (the analysis has no such field, and snapcraft
+  only accepts one with `base: bare`)
+- `apps[].extensions`: from Step 4. On `ubuntu-core`, only `gpu`
+- `schema_version`: always `"1.6"`, whichever optional fields are populated
 
 Before reporting, check:
+- `snap.base` and `snap.target_os` are set, each with a reason;
+- on `ubuntu-core`: confinement is `strict`, no app lists an extension other than `gpu`,
+  every graphical app follows `references/ubuntu-core-graphics.md`, nothing breaks
+  `references/ubuntu-core-rules.md`, every manual-connect interface is listed in
+  `notes[]` as needing a gadget `connections:` entry or a Store grant, every slot another
+  snap must provide is named in `notes[]` (`references/runtime-integration.md`), and no
+  app plugs `x11` or `desktop`;
 - if `config_options` is non-empty, `hooks` contains `configure`;
 - every snap option is read by the upstream code or by the wrapper of a justified service
   app, never invented for a plain command;
@@ -281,9 +439,12 @@ Before reporting, check:
 After writing the analysis file, summarize in the chat (state the full `/tmp` path so the
 user and the `snapcraft-author` skill know where it is):
 
-- **Language / plugin** chosen and why
+- **Base** and **target OS**, each with its reason. Say plainly when the base is the
+  default and not detected
+- **Language / plugin** chosen, with `build.plugin_reason`
+- **Extensions** per app, or "none" (and why, on `ubuntu-core`)
 - **Apps** — each app's type (command or service) and the upstream usage or service
-  signal behind it
+  signal behind it, plus any `service` settings and the unit they came from
 - **Confinement** chosen and why (especially if classic)
 - **Interfaces** listed — which auto-connect and which require `snap connect`
 - **Hooks** identified and why
@@ -303,3 +464,7 @@ Do **not** generate `snapcraft.yaml` or any other snap artifact — that is the
 | `references/analysis-checklist.md` | Systematic checklist for scanning a codebase |
 | `references/snap-interfaces-catalog.md` | Maps system resources to snap interface names, AC/MC status |
 | `references/snap-hooks-reference.md` | Reference for snap lifecycle hooks |
+| `references/ubuntu-core-rules.md` | What a snap must not do on Ubuntu Core, and what to do instead (read only for `ubuntu-core`; shared copy with snapcraft-author) |
+| `references/runtime-integration.md` | Audio, printing, Bluetooth, networking, desktop: libraries to stage and who provides the slot on Ubuntu Core |
+| `references/device-agents.md` | Snaps that manage other snaps or the device: snapctl first, `snapd-control` and its Store grant, narrower interfaces |
+| `references/ubuntu-core-graphics.md` | Graphical apps on Ubuntu Core: the iot-example-graphical-snap pattern per base and toolkit (shared copy with snapcraft-author) |

@@ -1,21 +1,15 @@
 ---
 name: snap-builder
 description: >
-  Entry point for packaging any application as a snap — start here. Takes a source-code
-  project or OCI/Docker container input all the way to a validated, installable snap with
-  correct interfaces by coordinating snap-analyzer (or snap-oci-analyzer), snapcraft-author,
-  and snap-validator as sequential sub-agents: analyze → package → validate → patch → rebuild,
-  looping the validate/patch/rebuild cycle until the snap runs clean or a maximum iteration
-  limit is reached. Each sub-agent runs in its own focused context to minimize token usage.
-  WHEN: package as snap, snap this application, make a snap, create snap, convert to snap,
-  add snap support, snap packaging, package with snapcraft, snap from scratch, full snap
-  pipeline, end-to-end snap packaging, build and test snap, package and validate snap,
-  automate snap packaging, snap workflow, docker image to snap, container to snap,
-  OCI container to snap, snap containerize, build a snap, snap build.
+  Start here to package any application as a snap, from source code or a
+  Docker/OCI image. Runs the full pipeline (analyze, write snapcraft.yaml, build, test in
+  LXD, patch, rebuild) by delegating to the other snap skills, and loops until the snap
+  runs clean. WHEN: package this as a snap, make a snap, convert to snap, docker image to
+  snap, build and test a snap.
 license: "Apache-2.0"
 metadata:
   author: "Canonical"
-  version: "2.1.0"
+  version: "2.5.0"
   summary: "End-to-end snap pipeline for source or OCI input: delegates analysis, packaging, validation, and iterative patching to focused sub-agents."
   tags:
     - snap
@@ -32,6 +26,29 @@ Runs the full snap packaging pipeline by delegating each phase to a focused sub-
 Each sub-agent works with minimal context, communicates through files on disk, and exits
 when its phase is done. This skill manages control flow and the patch loop.
 
+## How to delegate
+
+Every step below that hands work to a skill ("Delegate to: `<skill>`", and the build-fix
+hand-off in step 3.3) works the same way:
+
+1. **Spawn a fresh subagent for that step.** Don't reuse one across phases: each stage
+   should start clean and know only what its brief says.
+2. **Brief it with this template.** The first line names the skill, so the subagent
+   doesn't have to guess:
+
+   > Load the `<skill>` skill and follow it for this task. Do only what that skill
+   > describes, and write only the files it owns.
+   > Context: `<the bullets listed under that step>`
+   > When done, reply with one short paragraph: what you wrote (paths), whether it
+   > succeeded, and anything the skill says to report. Don't paste file contents.
+
+3. **Check the result on disk,** not just the reply: the step's "Wait until …" file must
+   exist (and, for JSON, parse) before you continue.
+
+**If you can't spawn subagents or load skills by name** (some agents can't), run the
+step yourself: read that skill's `SKILL.md` from its install directory, follow it for
+this step only, and keep to the same files and outputs.
+
 ---
 
 ## File Contracts
@@ -39,8 +56,8 @@ when its phase is done. This skill manages control flow and the patch loop.
 The sub-agents communicate exclusively through these files. `snap-analysis.json` is a
 transient hand-off artifact and lives under `/tmp` (project-scoped:
 `/tmp/snap-analysis-$(basename "$PWD").json`); the rest live in the project root.
-`snap-analysis.json` is at schema **`1.3`**; `snap-validation-results.json` is at schema
-**`1.2`** — both additive over their prior versions (new optional fields only), so an older
+`snap-analysis.json` is at schema **`1.6`**; `snap-validation-results.json` is at schema
+**`1.3`** — both additive over their prior versions (new optional fields only), so an older
 producer/consumer still interoperates. Producers always write the current version.
 
 | File | Written by | Read by | Purpose |
@@ -72,7 +89,7 @@ ls                  # confirm project root is not empty
 |---|---|
 | `lxc` not found | Stop: "LXD is required. Install with: `snap install lxd && lxd init --auto`" |
 | `snapcraft` not found | Stop: "snapcraft is required. Install with: `snap install snapcraft`" |
-| Working directory empty | Stop: "No source files found. Run from the project root." |
+| Working directory empty, and the request names no image | Stop: "No source files found. Run from the project root." (An image reference needs no project files.) |
 
 ### 0.1 Detect input type
 
@@ -103,6 +120,18 @@ of `amd64`/`arm64`/`armhf`/`i386`/`ppc64el`/`s390x`/`riscv64` — and pass it to
 field. **No-op on the OCI path** — `snap-oci-analyzer`'s `oci.target_arch` inference already
 covers it; skip this step entirely when Phase 0.1 selected the OCI path.
 
+### 0.1b Base and target OS named in the request (both paths)
+
+Don't ask here; the analyzer recommends both, and Phase 1.5 confirms them. Only note what
+the user's request already says:
+- **A base** ("as a core24 snap", "on core26") → `USER_BASE`. Source path only: the OCI path
+  keeps the docker-to-snap scaffold's base.
+- **A target OS** ("for Ubuntu Core", "on an IoT device", "kiosk on Ubuntu Frame") →
+  `USER_TARGET_OS=ubuntu-core`. Desktop or server wording ("on my laptop", "for Ubuntu
+  Server") → `USER_TARGET_OS=ubuntu`.
+
+Pass whatever is set to the analyzer in Phase 1, and don't ask about it again in Phase 1.5.
+
 ### 0.2 OCI dependency check (OCI path only)
 
 Only when the OCI path is selected, verify the container tooling up front (the analyzer
@@ -132,7 +161,9 @@ else
   if [ -d "$D2S_DIR/.git" ]; then
     git -C "$D2S_DIR" pull --ff-only
   else
-    git clone https://github.com/canonical/docker-to-snap "$D2S_DIR"
+    # The repository may be private: HTTPS without credentials fails, so fall back to SSH.
+    git clone https://github.com/canonical/docker-to-snap "$D2S_DIR" 2>/dev/null ||
+      git clone git@github.com:canonical/docker-to-snap.git "$D2S_DIR"
   fi
   DOCKER_TO_SNAP="$D2S_DIR/docker-to-snap"
 fi
@@ -142,7 +173,7 @@ test -x "$DOCKER_TO_SNAP" || echo "docker-to-snap not found/executable at $DOCKE
 | Check | Failure action |
 |---|---|
 | `git` not found (and `docker-to-snap` is on neither the `PATH` nor `./`) | Stop: "git is required to fetch docker-to-snap. Install with: `sudo apt install git`" |
-| Clone fails or `docker-to-snap` is not executable afterwards | Stop and report the exact git error; point the user to <https://github.com/canonical/docker-to-snap> |
+| Clone fails over HTTPS and SSH, or `docker-to-snap` is not executable afterwards | Stop and report the exact git error; point the user to <https://github.com/canonical/docker-to-snap> (it may need GitHub access) |
 
 Pass the resolved `$DOCKER_TO_SNAP` path to `snap-oci-analyzer` in Phase 1. Skip this
 check entirely on the source path.
@@ -170,7 +201,7 @@ rm -f snap-validation-results.json
 **Delegate to: `snap-analyzer` (source path) or `snap-oci-analyzer` (OCI path)** — chosen
 by Phase 0.1.
 
-Provide this context to the sub-agent:
+Brief the subagent (see **How to delegate**) with this context:
 - Run from the current working directory (project root)
 - Goal: write the analysis to `$ANALYSIS_FILE` (`/tmp/snap-analysis-$(basename "$PWD").json`)
 - **OCI path:** also pass the input (Docker Hub URL / image reference / tarball path, or
@@ -179,8 +210,15 @@ Provide this context to the sub-agent:
   <https://github.com/canonical/docker-to-snap>).
 - **Source path:** also pass the Phase 0.1a target-arch answer so it lands in the analysis's
   top-level `target_arch` field.
+- **Both paths:** pass `USER_BASE` (source path only) and `USER_TARGET_OS` from Phase 0.1b
+  or Phase 1.5, when set, as the user's choices.
 
-Wait until `$ANALYSIS_FILE` is present and contains valid JSON before continuing. The
+Wait until `$ANALYSIS_FILE` is present and contains valid JSON before continuing.
+
+**OCI path: the project root moves.** docker-to-snap writes its project (scaffold
+`snap/snapcraft.yaml`, `rootfs/`, `build_scripts/`) to `oci.docker_to_snap_output_dir`.
+From Phase 2 on, use that directory as the project root: snapcraft-author builds there and
+the `.snap` and `snap-validation-results.json` land there. The
 `snap-oci-analyzer` output additionally carries an `oci` block (schema `1.1`); the
 `snap-analyzer` output may instead carry a top-level `target_arch` (schema `1.2`) when a
 non-host architecture was requested — every later phase treats both uniformly.
@@ -194,11 +232,40 @@ classic is a source-path edge case.)
 
 ---
 
+## Phase 1.5: Confirm the Base and Target OS
+
+Read `snap.base`, `snap.base_reason`, `snap.target_os` and `snap.target_os_reason` from
+`$ANALYSIS_FILE` (an analysis without `target_os` means `ubuntu`). Ask the user **once**,
+showing the recommendation and its reasons. Leave out what the request already named
+(Phase 0.1b), and skip the question entirely if both were named.
+
+> I'll build this on **core26** (no Ubuntu release found in the project, so the default)
+> for **regular Ubuntu** (desktop/server) (no Ubuntu Core signs in the repository).
+> - Keep both
+> - Change the base (core22 / core24 / core26)
+> - It's for Ubuntu Core / IoT devices
+>
+> On Ubuntu Core, snaps can't use desktop extensions or classic confinement, and graphical
+> apps run under Ubuntu Frame. Pick Ubuntu Core if the snap will run on Core devices at
+> all, even if it also runs on desktops.
+
+On the **OCI path**, ask about the target OS only, because the scaffold's base is kept.
+
+- **Kept both** → continue to Phase 2 with the analysis unchanged.
+- **Changed anything** → set `USER_BASE` / `USER_TARGET_OS` and **re-run Phase 1 with the
+  same analyzer** (regenerate, don't reuse). Never edit `$ANALYSIS_FILE` yourself: the
+  analyzer owns these decisions and the rules that follow from them (extensions, graphics,
+  confinement). Don't ask again after the re-run.
+- Choosing Ubuntu Core for an analysis that recorded `confinement: classic` means the
+  analyzer re-runs with strict confinement. Say so when the user chooses it.
+
+---
+
 ## Phase 2: Initial Packaging
 
 **Delegate to: `snapcraft-author`**
 
-Provide this context to the sub-agent:
+Brief the subagent (see **How to delegate**) with this context:
 - The analysis is at `$ANALYSIS_FILE` (`/tmp/snap-analysis-$(basename "$PWD").json`)
 - No `snap-validation-results.json` is present (initial packaging mode — Step 2a)
 - Goal: write `snap/snapcraft.yaml`, `snap/hooks/*`, `SNAP_PACKAGING.md`, and produce a
@@ -229,7 +296,7 @@ rm -f snap-validation-results.json
 
 ### 3.2 Delegate to: `snap-validator`
 
-Provide this context to the sub-agent:
+Brief the subagent (see **How to delegate**) with this context:
 - The `.snap` file in the project root is the target
 - `snap/snapcraft.yaml` is available for reference
 - **`$ANALYSIS_FILE` is available** (`/tmp/snap-analysis-$(basename "$PWD").json`) — pass it
@@ -245,7 +312,8 @@ Wait until `snap-validation-results.json` is present before continuing.
 
 Read `snap-validation-results.json`, and branch on the *kind* of result:
 
-1. **`diagnostics[]` is non-empty** → stop and report the diagnostics. These are non-denial
+1. **`diagnostics[]` is non-empty** → stop and report the diagnostics. (A devmode crash
+   carries no diagnostic; it is case 2.) These are non-denial
    failures, not denial-patch candidates: found before the snap runs (for example, a missing
    `.snap`) or while exercising it. A `config-set-failed` diagnostic means snapd rejected
    `snap set`, usually because the snap has no `configure` hook; show snapd's error and
@@ -258,14 +326,17 @@ Read `snap-validation-results.json`, and branch on the *kind* of result:
    counter, and return to **Step 3.1**. If the counter = 3, exit the loop to Phase 4 and
    report the devmode failure separately (do **not** count these against the 5-iteration
    denial cap).
-3. **`clean == true`** → the denial loop is done. If OCI mode, go to **Phase 3.5**
-   (reproducibility); otherwise go to **Phase 4**.
-4. **`clean == false`** (denials present) → if the denial counter < 5, continue to Step 3.4;
-   if = 5, exit the loop to Phase 4 carrying the unresolved denials for the final report.
+3. **`clean == true`** → the denial loop is done (any denials left are `expected`). If OCI
+   mode, go to **Phase 3.5** (reproducibility); otherwise go to **Phase 4**.
+4. **`clean == false`** with at least one `fix` denial (or one without a `disposition`) →
+   if the denial counter < 5, continue to Step 3.4; if = 5, exit the loop to Phase 4
+   carrying the unresolved denials for the final report.
+5. **`clean == false`** with only `expected` and `investigate` denials → exit the loop to
+   Phase 4: patching can't help. Report the `investigate` ones under "Unresolved Denials".
 
 ### 3.4 Delegate to: `snapcraft-author` (patch mode)
 
-Provide this context to the sub-agent:
+Brief the subagent (see **How to delegate**) with this context:
 - `snap-validation-results.json` is present with `"clean": false`
 - Goal: patch `snap/snapcraft.yaml` with the suggested interfaces/layouts (Step 2b), then
   rebuild the snap (Step 3), producing a new `.snap` file
@@ -283,8 +354,8 @@ iterations, tracked separately from the other two counters.
 
 ### 3.5.1 Delegate to: `snap-validator` (reproducibility check)
 
-Provide the same context as Phase 3.2 and instruct it to run the **rootfs reproducibility
-check** (its Step 3.5): re-extract from `oci.reproducibility_baseline`, `diff -rq`, and
+Brief a fresh subagent (see **How to delegate**) with the same context as Phase 3.2, and
+tell it to run the **rootfs reproducibility check** (its Step 3.5): re-extract from `oci.reproducibility_baseline`, `diff -rq`, and
 populate the `reproducibility` block in `snap-validation-results.json`. It reports only.
 
 ### 3.5.2 Check the diff
@@ -314,15 +385,17 @@ Present a consolidated summary to the user.
 |---|---|
 | Snap name | `<project.name>` from `snap-analysis.json` |
 | Analyzer used | `snap-analyzer` (source) or `snap-oci-analyzer` (OCI) |
+| Base | `<snap.base>` (`<snap.base_reason>`) |
+| Target OS | `ubuntu` / `ubuntu-core` (`<snap.target_os_reason>`) |
 | Confinement | `<snap.confinement>` |
-| Plugin | `<build.plugin>` |
+| Plugin | `<build.plugin>` (`<build.plugin_reason>`) |
 | Target architecture | `<oci.target_arch>` (OCI), `<target_arch>` (source, if non-host), or `—` (host arch) |
 | Denial-patch iterations | `<N>` |
 | Devmode | ✅ pass / ⚠️ failed after 3 build-fix attempts |
 | Store-review-only interfaces | list from `store_review_interfaces[]`, or `None` |
 | Reproducibility | ✅ clean / ⚠️ N unresolved diffs after 3 iterations / `—` (non-OCI) |
 | Snap option check | ✅ `<key>` changed to `<value>` / ✅ `<key>` re-applied / ⚠️ not run: `<reason>` / ❌ failed / `—` (no snap options) |
-| Final status | ✅ Clean — no denials / ⚠️ Unresolved denials after 5 iterations |
+| Final status | ✅ Clean (N expected denials listed below) / ⚠️ Unresolved denials after 5 iterations / ⚠️ Denials to investigate |
 
 ### Files Produced
 
@@ -354,6 +427,13 @@ check from `config_check`:
 - `set_ok: false` or `daemons_active: false` → the check failed; show the diagnostic or
   notes.
 
+### Ubuntu Core Target (if `snap.target_os` is `ubuntu-core`)
+
+Say plainly that validation ran in an LXD container, **not on an Ubuntu Core device**, so
+denials that only appear on Core (for example no compositor, or GPU content not connected)
+were not caught. For a graphical snap, point to `SNAP_PACKAGING.md` for the Ubuntu Frame
+and `setup.sh` steps.
+
 ### Store-Review-Only Interfaces (if any)
 
 If `store_review_interfaces[]` is non-empty, list each interface and the app that needs it,
@@ -361,13 +441,19 @@ and warn that these (`snapd-control`, `system-files`, `docker-support`,
 `kubernetes-support`) cannot be self-connected — the snap needs Snap Store manual review
 before distribution. See `snap-validator`'s `references/install-and-verify.md`.
 
-### Unresolved Denials (if loop exhausted)
+### Expected Denials (if any)
 
-If the loop hit the 5-iteration limit, list the remaining entries from the final
-`snap-validation-results.json` and suggest:
+List each `expected` denial with its app and `reason`, and say that these are logged but
+don't affect the app, so no plug was added for them. Someone should glance at the reasons.
+
+### Unresolved Denials (if loop exhausted, or any `investigate` denial)
+
+If the loop hit the 5-iteration limit, or a denial is marked `investigate`, list those
+entries from the final `snap-validation-results.json` and suggest:
 
 1. Run `snap run --shell <snap-name>.<app>` and reproduce the failure manually
-2. Check `journalctl -xe | grep -i apparmor` for additional context
+2. For failures without a clear denial, use `snap-validator`'s `references/debugging.md`
+   (`snap run --strace`, `--debug-log`, `snap changes`, …)
 3. Consult `snap-validator`'s `references/denial-to-interface.md`
 
 ### Unresolved Reproducibility Diffs (OCI mode, if loop exhausted)
@@ -379,6 +465,11 @@ If the Phase 3.5 reproducibility loop hit its 3-iteration cap, list the remainin
    `override-build`/`override-prime` step in `snap/snapcraft.yaml`
 2. Consult `snapcraft-author`'s `references/override-steps-guide.md` for the command idiom
 3. Rebuild and re-run the validator's reproducibility check
+
+### Next Steps
+
+End by offering, in one line each: to publish with `snap-publisher`, and to add a CI
+workflow that builds the snap on every push (snap-publisher's `references/ci-cd.md`).
 
 ---
 

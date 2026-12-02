@@ -84,11 +84,11 @@ When two or more snaps must share a writable directory, the skill SHALL record p
 - **THEN** `oci.content_interfaces` is empty
 
 ### Requirement: OCI analysis shape
-The analysis SHALL have `schema_version: "1.3"`, `snap.base` equal to the `docker-to-snap` scaffold's `base:`, `snap.confinement: strict`, and `build.plugin: dump` with a local `rootfs/` source. Snap options SHALL go only in `oci.config_options[]`. `oci.reproducibility_baseline` MUST always hold the tarball path and exact extraction command. Classic confinement MUST NOT be chosen unless the user insists, and then only via `snap-analyzer`'s classic warning flow.
+The analysis SHALL have `schema_version: "1.6"`, `snap.base` equal to the `docker-to-snap` scaffold's `base:` with `snap.base_reason` naming the scaffold, `snap.target_os` taken from snap-builder (or `ubuntu` when none is passed) with its reason, `snap.confinement: strict`, and `build.plugin: dump` with a local `rootfs/` source and a `build.plugin_reason` naming the extracted rootfs. Snap options SHALL go only in `oci.config_options[]`. `oci.reproducibility_baseline` MUST always hold the tarball path and exact extraction command. Classic confinement MUST NOT be chosen unless the user insists, and then only via `snap-analyzer`'s classic warning flow. When `snap.target_os` is `ubuntu-core`, no app SHALL list an extension other than `gpu`. When the image config sets `StopSignal` to a signal snapd supports (`SIGTERM`, `SIGHUP`, `SIGUSR1`, `SIGUSR2`, `SIGINT`), the service app's `service.stop-mode` SHALL be the matching lower-case value (for example `sigint`).
 
 #### Scenario: Scaffold uses core26
 - **WHEN** the `docker-to-snap` scaffold declares `base: core26`
-- **THEN** the analysis records `snap.base: core26`
+- **THEN** the analysis records `snap.base: core26` and `snap.base_reason` names the scaffold
 
 #### Scenario: Analysis written after a tarball extraction
 - **WHEN** the image was extracted from a tarball
@@ -96,7 +96,15 @@ The analysis SHALL have `schema_version: "1.3"`, `snap.base` equal to the `docke
 
 #### Scenario: Current schema version
 - **WHEN** the analysis is written
-- **THEN** its `schema_version` is `"1.3"` and it has no top-level `config_options`
+- **THEN** its `schema_version` is `"1.6"`, it has no top-level `config_options`, and `build.plugin_reason` is set
+
+#### Scenario: Image for an Ubuntu Core device
+- **WHEN** snap-builder passes target OS `ubuntu-core`
+- **THEN** the analysis records `snap.target_os: ubuntu-core` and keeps the scaffold's base
+
+#### Scenario: Image sets a stop signal
+- **WHEN** the image config has `StopSignal: SIGQUIT` for a service entrypoint
+- **THEN** `service.stop-mode` is not set, because snapd has no `sigquit` mode, and `notes[]` says the signal was dropped
 
 ### Requirement: Chat report
 After writing the analysis, the skill SHALL report the full `/tmp` path, input type, target architecture, command path, interfaces (auto-connected and manual), counts and kinds of overrides, content interfaces, config options, non-root-user and glibc facts, and unmappable paths.
@@ -104,3 +112,10 @@ After writing the analysis, the skill SHALL report the full `/tmp` path, input t
 #### Scenario: Unmappable path found
 - **WHEN** a path the image uses cannot be mapped to an interface or layout
 - **THEN** it appears in `notes[]` with a reason and is named in the report
+
+### Requirement: Facts come from the image and the base snap
+The skill SHALL analyze binaries itself (no external analysis skill), SHALL read the stop signal and exposed ports from umoci's `annotations`, SHALL compare the image's glibc with the base snap's (not the build host's), SHALL record a daemon that drops privileges through its own config as `system_usernames.method: config_file`, and SHALL record logs symlinked to `/dev/stdout`/`/dev/stderr` as a `config_edit` of the log settings.
+
+#### Scenario: nginx image
+- **WHEN** the image is `nginx:1.27` on core26
+- **THEN** `glibc_compat` compares 2.36 with 2.43, `system_usernames.method` is `config_file`, and the log symlinks become a `config_edit`

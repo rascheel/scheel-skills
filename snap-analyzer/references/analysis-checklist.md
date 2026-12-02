@@ -4,6 +4,37 @@ Work through each section. Record findings — they drive every decision in snap
 
 ---
 
+## 0. Base and Target OS
+
+Base evidence, strongest first (SKILL.md Step 1b):
+
+- [ ] An existing `snap/snapcraft.yaml`, `snapcraft.yaml` or `.snapcraft.yaml`? → use its `base:`
+- [ ] CI runs on a fixed Ubuntu image (`runs-on: ubuntu-24.04`, `image: ubuntu:24.04` in
+  GitLab CI, a Launchpad recipe series)? → that release. `ubuntu-latest` is **not** evidence:
+  it moves over time
+- [ ] Dockerfile or devcontainer `FROM ubuntu:<release>` / `FROM ubuntu:<codename>`? → that release
+- [ ] README or docs name a supported Ubuntu release ("tested on 24.04")? → that release
+- [ ] A dependency version that only one release provides (for example a minimum GTK,
+  Qt, glibc or Python version newer than the older base ships)? → the oldest release that
+  meets it
+- [ ] None of the above? → `core26` (the default)
+
+Release → base: 22.04 (jammy) → `core22`, 24.04 (noble) → `core24`, 26.04 → `core26`.
+
+Target OS signals for `ubuntu-core`:
+
+- [ ] Gadget snap, model assertion (`*.model`, `model.json`) or `ubuntu-image` config in the repo?
+- [ ] Docs or config mention Ubuntu Frame, `ubuntu-frame`, `mir-kiosk` or a kiosk deployment?
+- [ ] A graphical app that upstream runs full screen as a service, with no desktop session?
+- [ ] Docs describe deploying to Ubuntu Core or to IoT / embedded devices?
+
+- [ ] The app manages other snaps or the device (fleet/OTA agent, calls the snapd API)? → read `device-agents.md`; this doesn't by itself mean `ubuntu-core`
+
+None of these → `ubuntu`. Arm hardware alone is **not** a signal: plenty of arm64 machines
+run regular Ubuntu.
+
+---
+
 ## 1. Language and Runtime
 
 - [ ] `go.mod` / `go.sum` present? → Go application
@@ -33,32 +64,39 @@ Work through each section. Record findings — they drive every decision in snap
 
 ## 2. Build System
 
-Pick the plugin that fits the project's build. Either reach for the language plugin or write `override-build` with `nil` — whichever is cleaner for the codebase at hand:
+Find the plugin for the project's build, then apply the policy in SKILL.md Step 3: **the language plugin when the build is standard and its default build step stays; `nil` (with the whole build in `override_build_extra`) when the recipe would replace that step.** The right-hand column is what the `nil` build looks like.
 
 | Build system | Language plugin | `nil` + `override-build` equivalent |
 |---|---|---|
-| `go.mod` | `plugin: go` | `go build -o $SNAPCRAFT_PART_INSTALL/bin/<name> ./...` |
-| `setup.py` / `pyproject.toml` | `plugin: python` | `pip install . --prefix=$SNAPCRAFT_PART_INSTALL` |
-| `pyproject.toml` (Poetry) | `plugin: poetry` (use `poetry-with` to include extra dependency groups) | `poetry export -f requirements.txt -o req.txt && pip install -r req.txt --prefix=$SNAPCRAFT_PART_INSTALL` |
-| `uv.lock` (uv) | `plugin: uv` (installs venv directly into `$CRAFT_PART_INSTALL`; `UV_FROZEN=true` by default) | `uv sync --frozen && cp -r .venv $SNAPCRAFT_PART_INSTALL/` |
-| `package.json` | `plugin: npm` | `npm ci && npm run build && cp -r dist $SNAPCRAFT_PART_INSTALL/...` |
-| `Cargo.toml` | `plugin: rust` | `cargo build --release && install -Dm755 target/release/<name> $SNAPCRAFT_PART_INSTALL/bin/<name>` |
+| `go.mod` | `plugin: go` | `go build -o $CRAFT_PART_INSTALL/bin/<name> ./...` |
+| `setup.py` / `pyproject.toml` | `plugin: python` | `pip install . --prefix=$CRAFT_PART_INSTALL` |
+| `pyproject.toml` (Poetry) | `plugin: poetry` (use `poetry-with` to include extra dependency groups) | `poetry export -f requirements.txt -o req.txt && pip install -r req.txt --prefix=$CRAFT_PART_INSTALL` |
+| `uv.lock` (uv) | `plugin: uv` (installs venv directly into `$CRAFT_PART_INSTALL`; `UV_FROZEN=true` by default) | `uv sync --frozen && cp -r .venv $CRAFT_PART_INSTALL/` |
+| `package.json` | `plugin: npm` | `npm ci && npm run build && cp -r dist $CRAFT_PART_INSTALL/...` |
+| `Cargo.toml` | `plugin: rust` | `cargo build --release && install -Dm755 target/release/<name> $CRAFT_PART_INSTALL/bin/<name>` |
 | `CMakeLists.txt` | `plugin: cmake` | `cmake -B build && cmake --build build && cmake --install build --prefix /` |
 | `meson.build` | `plugin: meson` | `meson setup build && meson compile -C build && meson install -C build` |
-| `Makefile` | `plugin: make` (requires `install` target + `DESTDIR` support) | `make && make install DESTDIR=$SNAPCRAFT_PART_INSTALL PREFIX=/` |
-| `configure.ac` / `autogen.sh` | `plugin: autotools` (provides autoconf, automake, libtool) | `./configure && make && make install DESTDIR=$SNAPCRAFT_PART_INSTALL` |
-| `*.pro` (Qt) | `plugin: qmake` (default Qt 5; set `qmake-major-version: 6` for Qt 6) | `qmake && make && make install DESTDIR=$SNAPCRAFT_PART_INSTALL` |
-| `pom.xml` (Maven) | `plugin: maven` (add `maven` to `build-packages`; stage `default-jre-headless`; use `maven-use-wrapper: true` if project has `mvnw`) | `mvn package && install -Dm644 target/*.jar $SNAPCRAFT_PART_INSTALL/jar/` |
-| `build.gradle` (Gradle) | `plugin: gradle` (stage `default-jre-headless`) | `gradle build && install -Dm644 build/libs/*.jar $SNAPCRAFT_PART_INSTALL/jar/` |
-| `build.xml` (Ant) | `plugin: ant` (stage `default-jre-headless`; add `ant` to `build-packages`) | `ant && install -Dm644 *.jar $SNAPCRAFT_PART_INSTALL/jar/` |
-| `Gemfile` (Ruby) | `plugin: ruby` (set `ruby-version`; optionally `ruby-use-bundler: true`) | `bundle install --path $SNAPCRAFT_PART_INSTALL` |
-| `SConstruct` / `SConscript` | `plugin: scons` (add `scons` to `build-packages`) | `scons && scons install DESTDIR=$SNAPCRAFT_PART_INSTALL` |
-| `*.csproj` / `*.sln` (.NET) | `plugin: dotnet` (provide `dotnet-sdk` snap or `dotnet8` build-package) | `dotnet publish -c Release -o $SNAPCRAFT_PART_INSTALL/bin` |
+| `Makefile` | `plugin: make` (requires `install` target + `DESTDIR` support) | `make && make install DESTDIR=$CRAFT_PART_INSTALL PREFIX=/` |
+| `configure.ac` / `autogen.sh` | `plugin: autotools` (provides autoconf, automake, libtool) | `./configure && make && make install DESTDIR=$CRAFT_PART_INSTALL` |
+| `*.pro` (Qt) | `plugin: qmake` (default Qt 5; set `qmake-major-version: 6` for Qt 6) | `qmake && make && make install DESTDIR=$CRAFT_PART_INSTALL` |
+| `pom.xml` (Maven) | `plugin: maven` (add `maven` to `build-packages`; stage `default-jre-headless`; use `maven-use-wrapper: true` if project has `mvnw`) | `mvn package && install -Dm644 target/*.jar $CRAFT_PART_INSTALL/jar/` |
+| `build.gradle` (Gradle) | `plugin: gradle` (stage `default-jre-headless`) | `gradle build && install -Dm644 build/libs/*.jar $CRAFT_PART_INSTALL/jar/` |
+| `build.xml` (Ant) | `plugin: ant` (stage `default-jre-headless`; add `ant` to `build-packages`) | `ant && install -Dm644 *.jar $CRAFT_PART_INSTALL/jar/` |
+| `Gemfile` (Ruby) | `plugin: ruby` (set `ruby-version`; optionally `ruby-use-bundler: true`) | `bundle install --path $CRAFT_PART_INSTALL` |
+| `SConstruct` / `SConscript` | `plugin: scons` (add `scons` to `build-packages`) | `scons && scons install DESTDIR=$CRAFT_PART_INSTALL` |
+| `*.csproj` / `*.sln` (.NET) | `plugin: dotnet` (provide `dotnet-sdk` snap or `dotnet8` build-package) | `dotnet publish -c Release -o $CRAFT_PART_INSTALL/bin` |
 | `pubspec.yaml` (Flutter) | `plugin: flutter` (pulls Flutter from GitHub; set `flutter-channel`; defaults to `lib/main.dart` entry point) | n/a |
 | Pre-compiled binary | (none — use `dump`) | n/a |
-| Shell scripts only | (none — use `dump` or `nil`) | `install -Dm755 *.sh $SNAPCRAFT_PART_INSTALL/bin/` |
+| Shell scripts only | (none — use `dump` or `nil`) | `install -Dm755 *.sh $CRAFT_PART_INSTALL/bin/` |
 
-**Default to the language plugin when the project's build fits its conventions.** It handles toolchain setup, env vars, and install paths with less yaml. Switch to `nil` with `override-build` when the build is custom — multi-step pipelines, vendored toolchains, non-standard install layouts, or anything the plugin can't express cleanly. Don't contort yaml to fit a plugin when explicit shell would be clearer.
+Signals that force `nil`:
+- [ ] The build only works through a project script or Makefile that does more than the plugin's standard command (downloads a toolchain, runs code generation first, passes flags the plugin has no key for)?
+- [ ] A vendored or pinned compiler/runtime the plugin can't select?
+- [ ] Several languages or build systems in one build?
+- [ ] Most installed files must be moved after install?
+- [ ] The plugin isn't listed by `snapcraft plugins --base <base>` (snapcraft 9 renamed `list-plugins`)?
+
+None of these → the language plugin. Record the deciding fact in `build.plugin_reason`.
 
 ---
 
@@ -130,19 +168,56 @@ A "web server" or "file server" that users run on a directory they choose is a c
 - [ ] Does it have a `--daemon` / `--no-daemon` / `--foreground` flag? (A `--daemon` flag means it *can* fork; it is not a signal to add a service.)
 - [ ] Does the app's default config need changes to run in a snap (for example absolute paths outside writable areas)? → The `install` hook seeds a corrected config to `$SNAP_COMMON`, and the daemon's wrapper or command points at it so the user can edit it freely after install. A port below 1024 needs changing only when the process is non-root when it binds (see the `network-bind` note in `snap-interfaces-catalog.md`); if you pick a different port anyway, for example to avoid clashing with a host service, record why in `notes[]`.
 - [ ] Does the app (or a wrapper or sourced helper) call `snapctl get`, or does the plan seed options with `snapctl set`? Plan a `snapctl get` wrapper only for a service app that §4a justified, and record why in `notes[]`; never add snap options to give a plain command a fixed configuration. → Record each option in top-level `config_options[]` with its key, type (record `true`/`false` flags as `boolean`), default, and whether a running daemon must restart to pick up a change (`restart_required`). Any recorded option requires the `configure` hook; any non-null default requires the `install` hook.
+- [ ] Is there an upstream unit (`*.service`, `*.timer`, `*.socket`) or documented service behavior? → Record **only what it states** in `apps[].service`, using the table below. Name the source file in `notes[]`. Leave everything else unset so snapd's defaults apply.
+
+| Upstream (systemd) | `apps[].service` key | Conversion |
+|---|---|---|
+| `Restart=` | `restart-condition` | Same names; `no` → `never` |
+| `RestartSec=` | `restart-delay` | Duration (below) |
+| `KillSignal=` / `KillMode=` | `stop-mode` | `KillMode=process` + `KillSignal=SIGINT` → `sigint`; `KillSignal=SIGINT` alone → `sigint-all`; `KillMode=process` alone → `sigterm`. Only TERM, HUP, USR1, USR2 and INT exist; drop any other signal and note it |
+| `TimeoutStopSec=` / `TimeoutStartSec=` | `stop-timeout` / `start-timeout` | Duration |
+| `WatchdogSec=` (with `Type=notify`) | `watchdog-timeout` | Duration |
+| `SuccessExitStatus=` | `success-exit-status` | Numbers only (1–255); drop signal names |
+| `ExecStop=` / `ExecReload=` / `ExecStopPost=` | `stop-command` / `reload-command` / `post-stop-command` | Rewrite the path to where the binary lives in the snap (`bin/app reload`), as for `command` |
+| `After=` / `Before=` naming **another service in this snap** | `after` / `before` | Use the snap's app names; ignore host units (`network.target`) |
+| `.timer` `OnCalendar=` | `timer` (on a `oneshot` service) | `daily` → `00:00`; `weekly` → `mon,00:00`; `hourly` → `00:00-24:00/24`; `*-*-* 02:30` → `02:30`. `OnBootSec=`/`OnUnitActiveSec=` have no snapd equivalent: note them |
+| `.socket` `ListenStream=` | `sockets: {<name>: {listen-stream: …}}` | Paths go under `$SNAP_DATA` or `$SNAP_COMMON` |
+| `Type=dbus` + `BusName=` | `bus-name` (and `daemon: dbus`) | Also needs a `dbus` slot |
+| Off until enabled (docs say "enable with …") | `install-mode: disable` | Prefer this to a hook that stops the service |
+| Must keep running across refreshes (long jobs, active sessions) | `refresh-mode: endure` | Only with a stated reason; otherwise leave unset |
+| `systemctl --user` unit, or the service needs the user's session (desktop audio, the session bus) | `daemon-scope: user` | See `runtime-integration.md` |
+
+**Durations** use snapd's format: `<n>` followed by `ns`, `us`, `ms`, `s` or `m`, up to five
+parts, and **no hours**. systemd `90` → `90s`, `1min 30s` → `1m30s`, `1h` → `60m`,
+`infinity` → leave unset. The contract schema rejects anything else.
 
 ---
 
 ## 5. Desktop GUI Detection
 
 - [ ] `.desktop` file present?
-- [ ] Uses GTK (`gtk`, `gi.repository`, `libgtk`)? → `gtk-3-hermetic-extension` or stage gtk libs
-- [ ] Uses Qt (`PyQt`, `PySide`, `libqt`)? → `kde-neon` extension or stage qt libs
-- [ ] Renders OpenGL/Vulkan? → `opengl` plug
+- [ ] Uses GTK (`gtk`, `gi.repository`, `libgtk`)? → see the extension rules below
+- [ ] Uses Qt (`PyQt`, `PySide`, `libqt`)? → see the extension rules below
+- [ ] Uses Flutter or Electron? → on `ubuntu-core`, see `ubuntu-core-graphics.md` (both have examples there)
+- [ ] Renders OpenGL/Vulkan? → `opengl` plug (on `ubuntu-core`, also the `gpu` extension; see below)
 - [ ] Plays or records audio? → `audio-playback` / `audio-record` plugs
 - [ ] Uses Wayland? → `wayland` plug
 - [ ] Uses X11? → `x11` plug
 - [ ] Uses D-Bus session bus? → `desktop` plug (grants session dbus access)
+
+**Extensions by target OS** (record them in `apps[].extensions`):
+
+| Toolkit | `ubuntu` target | `ubuntu-core` target |
+|---|---|---|
+| GTK3 / GTK4 | `gnome` (core22 and core24; for core26, confirm with `snapcraft list-extensions` first) | no desktop extension: `gpu` + staged libs, per `ubuntu-core-graphics.md` |
+| Qt6 | `kde-neon-6` (core22 and core24; for core26, confirm with `snapcraft list-extensions` first) | same as above |
+| Qt5 | `kde-neon` (core22 only) | same as above |
+| Other / none | no extension; stage libs | same as above |
+
+- On `ubuntu`, if `snapcraft list-extensions` doesn't list the extension for the chosen
+  base, stage the libraries and record that in `notes[]`. Never use an extension built for
+  another base.
+- On `ubuntu-core`, `gpu` is the only extension allowed. Any other fails the contract schema.
 
 ---
 
@@ -212,6 +287,7 @@ Check source code, config files, and README for references to:
 
 - [ ] Plays audio (PulseAudio, PipeWire, ALSA)? → `audio-playback` plug
 - [ ] Records audio (microphone)? → `audio-record` plug
+- [ ] Any audio, printing, Bluetooth, NetworkManager/ModemManager, or desktop `xdg-open`/portals? → read `runtime-integration.md` for the libraries to stage and, on Ubuntu Core, which snap must provide the slot
 - [ ] Accesses webcam? → `camera` plug
 - [ ] Decodes video (hardware-accelerated)? → `opengl` plug (for VA-API/VDPAU)
 

@@ -1,12 +1,12 @@
-# snapcraft.yaml template for core24 / snapcraft 8.x
+# snapcraft.yaml template for source-built snaps (core22 / core24 / core26)
 # This is a structural reference — replace all placeholder values with real ones.
 # OCI mode: do NOT start from this template — start from the docker-to-snap
 # scaffold (oci.docker_to_snap_snapcraft_path) and preserve its `base:`
 # (currently core26). See SKILL.md, "Step 2a (OCI variant)".
 
 name: my-app                      # lowercase, hyphens only, max 40 chars
-base: core24                      # always core24 for source-built snaps (OCI mode keeps the scaffold's base)
-build-base: core24                # always core24
+base: core26                      # snap.base from the analysis, verbatim (OCI mode keeps the scaffold's base)
+                                  # never add build-base: it is only valid with base: bare
 version: '0.1.0'                  # semver, or 'git' to derive from git tag
 summary: One-line summary         # max 79 chars
 description: |
@@ -34,6 +34,8 @@ apps:
     environment:
       # Set runtime env vars here if the app needs them
       XDG_CONFIG_HOME: $SNAP_USER_DATA/.config
+    # extensions: [gnome]         # only when apps[].extensions lists one; never add one yourself.
+                                  # ubuntu-core graphical apps: start from references/ubuntu-core-graphics.md instead
 
   # Example service app, only when the analysis lists one. Alongside a command app it is
   # named 'daemon' (systemd unit snap.my-app.daemon):
@@ -55,8 +57,9 @@ apps:
 # --- PARTS ---
 parts:
   my-app:
-    # Prefer 'nil' plugin with explicit override-build commands.
-    # Use 'dump' only for pre-built binaries or file-copy snaps.
+    # build.plugin from the analysis, exactly; never switch it. Policy (decided by the
+    # analyzer): the language plugin when the build is standard and its default build
+    # step stays; nil when the recipe would replace that step; dump for prebuilt files.
     plugin: nil
     source: .
 
@@ -69,20 +72,22 @@ parts:
     #   - libssl3
 
     override-build: |
-      # Write explicit build + install commands here.
-      # Install everything relative to $SNAPCRAFT_PART_INSTALL.
+      # craftctl default, then build.override_build_extra.
+      # With a language plugin these are extra steps after its build; with nil, the whole build.
+      craftctl default
+      # Install everything relative to $CRAFT_PART_INSTALL.
       # Examples:
       #
       # Go:
-      #   go build -o $SNAPCRAFT_PART_INSTALL/bin/my-app ./cmd/my-app
+      #   go build -o $CRAFT_PART_INSTALL/bin/my-app ./cmd/my-app
       #
       # Make:
       #   make
-      #   make install DESTDIR=$SNAPCRAFT_PART_INSTALL PREFIX=/
+      #   make install DESTDIR=$CRAFT_PART_INSTALL PREFIX=/
       #
       # Script/no-build:
-      #   install -Dm755 my-script $SNAPCRAFT_PART_INSTALL/bin/my-script
-      #   cp -r share/ $SNAPCRAFT_PART_INSTALL/share/
+      #   install -Dm755 my-script $CRAFT_PART_INSTALL/bin/my-script
+      #   cp -r share/ $CRAFT_PART_INSTALL/share/
 
     # Optionally restrict which files reach the staging area and final snap:
     # prime:

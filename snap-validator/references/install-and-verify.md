@@ -8,15 +8,19 @@ Reference for installing a built snap, testing runtime behaviour, and iterating 
 
 ### Method A: `snap install --dangerous --devmode` (First Run)
 
-Install the snap without confinement. Use this as the **first test** after every new snap build —
-confirm the application runs correctly before fighting confinement issues.
+Install the snap with confinement in complain mode. Use this as the **first test** after
+every new snap build — confirm the application runs correctly before fighting confinement
+issues.
 
 ```bash
 snap install --dangerous --devmode myapp_1.0_amd64.snap
 ```
 
-- AppArmor and seccomp are **fully bypassed** — the snap runs unconfined
-- All interfaces are implicitly connected
+- AppArmor and seccomp **don't enforce, but still log**: each violation appears in the
+  journal as `apparmor="ALLOWED"` (seccomp as `type=1326`), so one devmode run shows
+  everything strict mode would deny (snapd `interfaces/apparmor/backend.go`, `complain`;
+  `interfaces/seccomp/backend.go`, `@complain`)
+- Plugs aren't connected by devmode; they just aren't needed while nothing is enforced
 - Service lifecycle hooks (`install`, `post-refresh`, `remove`, `configure`) run normally
 - Daemons start automatically if declared as such in `snapcraft.yaml`
 
@@ -128,7 +132,10 @@ Can QEMU/binfmt run a target-architecture LXD container?
 ### Option 1: Local LXD Container with security.nesting=true
 
 Use when the local host architecture matches the snap architecture. This is fully
-isolated from the host. snapd, AppArmor, and seccomp all work inside the container.
+isolated from the host. snapd, AppArmor, and seccomp all work inside the container, but
+their denials are logged only in the **host's** kernel log (`journalctl -k` on the host,
+lines naming `lxd-<container>_`), not in the container's journal. Pipe those lines to
+`snappy-debug` in the container for suggestions (see the SKILL's §3.1).
 
 **Setup (one-time):**
 ```bash
@@ -159,7 +166,7 @@ lxc exec snap-test -- bash -c "cd /home/ubuntu/project && snap try prime/"
 **Pros:**
 - Container `/etc/hosts` is isolated from the host — install hooks are safe to exercise
 - snapd interface connections work normally
-- `snappy-debug` works inside the container
+- `snappy-debug` works inside the container when you feed it the host's kernel-log lines
 
 ---
 
@@ -348,23 +355,13 @@ If the base snap's shell inherits OCI glibc library paths, it will SIGSEGV on
 startup before any hook code runs. Remove both from `environment:` blocks and rely
 on RPATH embedding for library resolution.
 
-**Install hook caveat — `/etc/passwd` inode problem (core26/core24 base):**
-If the install hook creates a service user with `useradd`, that user may NOT be
-visible to the snap daemon at runtime, even though `useradd` succeeds. This is
-because:
-
-1. The snap namespace sets up a `tmpfs` at `/etc` and bind-mounts `/etc/passwd`
-   capturing the file's INODE at namespace setup time.
-2. `useradd` atomically replaces `/etc/passwd` via `rename()`, creating a NEW inode.
-3. All snap processes (including the daemon) see the OLD inode — the one without
-   the new user.
-
-**Symptom:** `find -user <serviceuser>` or `id <serviceuser>` returns "invalid user"
-inside the snap, even though `getent passwd <serviceuser>` works on the host.
-
-**Fix:** Use `libnss_wrapper.so` with a writable temp copy of `/etc/passwd`
-populated from the OCI image's own `/etc/passwd` (which already has the service
-user). See `snapcraft-author/references/system-usernames-guide.md §9` for full details.
+**A hook or wrapper that creates users is a packaging bug, not a confinement issue.**
+If `snap/hooks/*` or a wrapper calls `useradd`, `groupadd`, `usermod` or `userdel`, or
+drops privileges to a uid that isn't root or a declared `system-usernames` user (for
+example `setpriv --reuid 999`, or `gosu <image-user>`), record it in `devmode_notes[]`:
+it may work in devmode and fail under strict confinement or on Ubuntu Core. Don't
+suggest a plug for it. The fix is `system-usernames: _daemon_` plus `setpriv`
+(`snapcraft-author/references/system-usernames-guide.md` §9).
 
 ### Step 2: Observe denials with snappy-debug
 

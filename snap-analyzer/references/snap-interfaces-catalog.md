@@ -118,12 +118,11 @@ Each entry lists: the interface name, what it grants, detection signals, and whe
 
 | Interface | Grants | Detection signals | Connect |
 |-----------|--------|-------------------|---------|
-| `system-observe` | Read-only `/proc`, `/sys`, full process list | `ps aux`, `top`, `htop`, system monitoring agents | MC |
-| `hardware-observe` | Read hardware info from `/sys`, `/proc`; `lspci`, `lsusb`, `lshw`, `sensors` | `dmidecode`, hardware inventory, sensor reads, `hwinfo` | MC |
+| `system-observe` | Process list and system status: other processes' `/proc/<pid>`, `/proc/{stat,vmstat,diskstats,softirqs,modules,…}` | `ps aux`, `top`, `htop`, system monitoring agents | MC |
+| `hardware-observe` | Hardware info: `/sys/{block,bus,class,devices,firmware}`, `/proc/interrupts`, `/proc/bus/pci`, `/proc/bus/input/devices`, udev data; `lspci`, `lsusb`, `lscpu`, `sensors` | `dmidecode`, hardware inventory, sensor reads, `hwinfo`, IRQ statistics | MC |
 | `log-observe` | Read `/var/log`, `journalctl`, set kernel log rate-limiting | Log readers, monitoring agents, syslog access | MC |
 | `mount-observe` | Read-only mount table and quota info | `df`, `/proc/mounts` reads, filesystem monitoring | MC |
 | `process-control` | `kill()`, `setpriority()` on any process | Process management tools, `nice`, `renice`, task managers | MC |
-| `ptrace` | `ptrace()` syscall (attach to any process) | `gdb`, `strace`, `ltrace`, profilers | MC |
 | `system-trace` | Kernel tracing facilities (perf, eBPF, ftrace) | `perf`, `bpftrace`, `ftrace`, `SystemTap` | MC |
 | `daemon-notify` | Send systemd `sd_notify` status from service | Services using `sd_notify()`, `Type=notify` systemd units | MC |
 | `shutdown` | Shut down or restart the system | `systemctl poweroff`, `reboot`, power management daemons | MC |
@@ -133,7 +132,29 @@ Each entry lists: the interface name, what it grants, detection signals, and whe
 | `locale-control` | Read/write system locale | `localectl` | MC |
 | `timezone-control` | Read/write timezone | `timedatectl set-timezone` | MC |
 
+> **For a specific path, check which interface's policy lists it** rather than guessing from
+> a row: search snapd's `interfaces/builtin/*.go`, or an installed profile under
+> `/var/lib/snapd/apparmor/profiles/`. A profile contains every connected interface's rules,
+> so read the `# Description:` comment above the matching line to see which one it belongs to.
+
 > **Correction note:** `system-observe`, `hardware-observe`, `log-observe`, `mount-observe` are all **manual connect** — the Snapcraft docs list them as "no". They do not auto-connect.
+
+---
+
+## Device Management (privileged)
+
+Agents that manage other snaps or the device. Read `snap-analyzer/references/device-agents.md`
+before recording any of these: prefer `snapctl` and the narrowest interface, and note the
+Store grant each privileged one needs.
+
+| Interface | Grants | Detection signals | Connect |
+|-----------|--------|-------------------|---------|
+| `snapd-control` | Full snapd REST API on `/run/snapd.socket`; `refresh-schedule: managed` attribute | Installs/refreshes/removes snaps, fleet or OTA agent, calls `/v2/snaps` | Store-granted only (not installable without a snap declaration) |
+| `snap-refresh-control` | `snapctl refresh --proceed` for pending refreshes | Coordinates when other snaps refresh | Store-granted only |
+| `snap-refresh-observe` | Read refresh progress and inhibition | Reports update status to a server | MC |
+| `account-control` | Manage non-system user accounts | Provisions login users on Ubuntu Core (never for an app's own service user; use `system-usernames`) | MC |
+| `kernel-module-load` | Load specific, declared kernel modules | `modprobe` of a known module | Privileged |
+| `custom-device` | Device nodes, files and udev rules declared by the gadget | Board-specific hardware with no standard interface | MC (slot from the gadget) |
 
 ---
 
@@ -197,7 +218,7 @@ Each entry lists: the interface name, what it grants, detection signals, and whe
 
 | Interface | Grants | Detection signals | Connect |
 |-----------|--------|-------------------|---------|
-| `calendar-services` | Evolution Data Server (EDS) calendar D-Bus API | GNOME Calendar integration, `libecal`, EDS calendar access | MC |
+| `calendar-service` | Evolution Data Server (EDS) calendar D-Bus API | GNOME Calendar integration, `libecal`, EDS calendar access | MC |
 | `contacts-service` | Evolution Data Server (EDS) address book D-Bus API | GNOME Contacts integration, `libebook`, EDS address book | MC |
 
 ---

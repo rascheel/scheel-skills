@@ -1,0 +1,43 @@
+{
+  "schema_version": "1.3",
+  "snap_name": "nginx",
+  "confinement": "strict",
+  "clean": false,
+  "denials": [
+    {
+      "app": "entrypoint",
+      "interface_suggestion": null,
+      "disposition": "fix",
+      "reason": "seccomp setgroups (initgroups to _daemon_): snapd allows only setgroups(0, ...); workers still run as _daemon_ and every request returned 200",
+      "raw_denial": "audit: type=1326 ... comm=\"nginx\" ... syscall=116"
+    },
+    {
+      "app": "entrypoint",
+      "interface_suggestion": null,
+      "disposition": "expected",
+      "reason": "capability dac_override: root master opening _daemon_-owned 0700 cache dirs; requests still served, no interface grants it",
+      "raw_denial": "apparmor=\"DENIED\" operation=\"capable\" profile=\"snap.nginx.entrypoint\" capname=\"dac_override\""
+    }
+  ],
+  "diagnostics": [],
+  "oci_mode": true,
+  "devmode_pass": true,
+  "devmode_notes": [],
+  "target_arch": "amd64",
+  "test_environment_used": "native-lxd",
+  "store_review_interfaces": [],
+  "reproducibility": {
+    "checked": true,
+    "diffs": [],
+    "clean": true
+  },
+  "config_check": {
+    "checked": true,
+    "key": "log-level",
+    "value": "info",
+    "value_changed": true,
+    "set_ok": true,
+    "daemons_active": true,
+    "notes": []
+  }
+}

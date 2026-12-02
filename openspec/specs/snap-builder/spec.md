@@ -60,7 +60,8 @@ After each validation run the skill SHALL route on the results in this order:
 1. Non-empty `diagnostics[]` stops the pipeline and reports them. This includes non-denial failures found while exercising the snap, such as `config-set-failed`.
 2. `devmode_pass: false` sends the snap to snapcraft-author's build-fix branch.
 3. `clean: true` ends the denial loop.
-4. Remaining denials send the snap to snapcraft-author's patch mode.
+4. Any `fix` denial (or one without a disposition) sends the snap to snapcraft-author's patch mode.
+5. Only `expected` and `investigate` denials end the loop; the final report lists both, the `investigate` ones as unresolved.
 
 After every patch or fix it SHALL rebuild and validate again.
 
@@ -75,6 +76,14 @@ After every patch or fix it SHALL rebuild and validate again.
 #### Scenario: snap set rejected
 - **WHEN** results contain a `config-set-failed` diagnostic
 - **THEN** the pipeline stops, shows snapd's error, and does not send the snap to patch mode
+
+#### Scenario: Only expected denials
+- **WHEN** results have `clean: true` with two `expected` denials
+- **THEN** the loop ends and the final report lists both denials with their reasons
+
+#### Scenario: A denial to investigate
+- **WHEN** results have `clean: false` with one `investigate` denial and no `fix` denial
+- **THEN** the loop ends without patching and the final report lists the denial as unresolved
 
 ### Requirement: Independent iteration caps
 The skill SHALL cap denial patching at 5 iterations, devmode build fixes at 3, and OCI reproducibility fixes at 3, each counted separately. Hitting a cap MUST end that loop and carry the unresolved items into the final report, not abort the pipeline.
@@ -92,16 +101,21 @@ In OCI mode, once the denial loop is clean, the skill SHALL ask the validator fo
 
 ### Requirement: Final report
 The skill SHALL report:
-- snap name, analyzer used, confinement, plugin and target architecture
+- snap name, analyzer used, base, target OS, confinement, plugin and target architecture
 - iteration counts, devmode status, store-review interfaces and reproducibility status
 - the files produced
 - the exact `snap connect` command for every interface with `auto_connected: false`
 - every snap option with a `snap set` example (see "Snap options in the final report")
 - any unresolved denials or reproducibility diffs
+- for an `ubuntu-core` target, that validation ran in an LXD container and not on Ubuntu Core
 
 #### Scenario: Store-review interface needed
 - **WHEN** results list `docker-support` in `store_review_interfaces[]`
 - **THEN** the report warns that the snap needs manual Snap Store review before distribution
+
+#### Scenario: Ubuntu Core target
+- **WHEN** the analysis has `snap.target_os: ubuntu-core`
+- **THEN** the report says the snap was not tested on an Ubuntu Core device
 
 ### Requirement: Snap options in the final report
 For every snap option the final report SHALL give a `snap set` example and the validator's option check status: passed (value changed or re-applied), not run (with the reason), or failed. The report MUST NOT describe the snap as configurable through `snap set` unless `config_check` has `checked`, `set_ok` and `daemons_active` all true.
@@ -116,3 +130,25 @@ The skill MUST stop and show the error when an analyzer fails or writes invalid 
 #### Scenario: Invalid analysis
 - **WHEN** the analysis file is not valid JSON
 - **THEN** the pipeline stops before packaging and shows the error
+
+### Requirement: Base and target OS confirmation
+After the analysis and before initial packaging, the skill SHALL ask the user once to confirm or change the analysis's `snap.base` and `snap.target_os`, showing each with its recorded reason. On the OCI path it SHALL ask about the target OS only. If the user changes a value, the skill SHALL re-run the same analyzer with the user's answer as an input and MUST NOT edit the analysis file itself. When the user's original request already names the base or the target OS, the skill SHALL pass it to the analyzer up front and not ask about it again.
+
+#### Scenario: User accepts the recommendation
+- **WHEN** the analysis recommends `core26` and `ubuntu`, and the user confirms
+- **THEN** packaging starts with the analysis unchanged
+
+#### Scenario: User changes the target
+- **WHEN** the user answers that the snap is for an Ubuntu Core device
+- **THEN** the analyzer is re-run with target OS `ubuntu-core` before packaging starts
+
+#### Scenario: Request names the base
+- **WHEN** the user asks to "package this as a core24 snap"
+- **THEN** the analyzer receives base `core24` and the confirmation asks only about the target OS
+
+### Requirement: OCI input needs no project files
+For an image reference, the pre-flight SHALL NOT stop on an empty working directory, SHALL fetch docker-to-snap over SSH when HTTPS fails, and from Phase 2 on SHALL use `oci.docker_to_snap_output_dir` as the project root.
+
+#### Scenario: Image reference in an empty directory
+- **WHEN** the user asks to package `nginx:1.27` from an empty directory
+- **THEN** the pipeline continues to the OCI analyzer

@@ -1,0 +1,68 @@
+{
+  "schema_version": "1.6",
+  "target_arch": null,
+  "project": {
+    "name": "kiosk-mastermind",
+    "version": "2.4",
+    "summary": "GTK3 kiosk game for an Ubuntu Core device",
+    "description": "Ubuntu Core graphical case: Wayland client of Ubuntu Frame, following iot-example-graphical-snap 26/GTK3-mastermind.",
+    "license": "GPL-2.0",
+    "grade": "stable"
+  },
+  "snap": {
+    "base": "core26",
+    "confinement": "strict",
+    "classic_reason": null,
+    "base_reason": "default: nothing in the repository points to an Ubuntu release",
+    "target_os": "ubuntu-core",
+    "target_os_reason": "README documents running full screen under Ubuntu Frame"
+  },
+  "build": {
+    "plugin": "nil",
+    "plugin_reason": "nil: the app comes from stage-packages, nothing to build",
+    "plugin_config": {},
+    "build_packages": [],
+    "stage_packages": ["gnome-mastermind", "xkb-data"],
+    "override_build_extra": null
+  },
+  "apps": [
+    {
+      "name": "kiosk-mastermind",
+      "command": "usr/games/gnome-mastermind",
+      "daemon": null,
+      "plugs": ["opengl", "wayland"],
+      "environment": { "XDG_DATA_HOME": "$SNAP_USER_DATA", "XDG_DATA_DIRS": "$SNAP/usr/share" },
+      "extensions": ["gpu"]
+    },
+    {
+      "name": "daemon",
+      "command": "usr/games/gnome-mastermind",
+      "daemon": "simple",
+      "plugs": ["opengl", "wayland"],
+      "environment": { "XDG_DATA_HOME": "$SNAP_USER_DATA", "XDG_DATA_DIRS": "$SNAP/usr/share" },
+      "extensions": ["gpu"]
+    }
+  ],
+  "hooks": ["install", "configure"],
+  "layouts": {
+    "/usr/share/gnome-mastermind": { "bind": "$SNAP/usr/share/gnome-mastermind" }
+  },
+  "interfaces": [
+    { "name": "opengl", "apps": ["kiosk-mastermind", "daemon"], "auto_connected": true, "reason": "GPU device access." },
+    { "name": "wayland", "apps": ["kiosk-mastermind", "daemon"], "auto_connected": false, "reason": "Draws as a client of the Ubuntu Frame compositor." }
+  ],
+  "config_options": [
+    {
+      "key": "daemon",
+      "source": "snapctl",
+      "type": "boolean",
+      "default": null,
+      "restart_required": false
+    }
+  ],
+  "notes": [
+    "Followed iot-example-graphical-snap 26/main + 26/GTK3-mastermind (see references/ubuntu-core-graphics.md).",
+    "The gpu extension adds the gpu-2604 content plug; it is the only extension allowed on Ubuntu Core.",
+    "The install hook sets daemon=true on Ubuntu Core and false on classic Ubuntu, so the default depends on the device."
+  ]
+}

@@ -2,11 +2,22 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "https://canonical.com/snap-builder/snap-validation-results.schema.json",
   "title": "snap-validation-results.json",
-  "description": "Report written by snap-validator and consumed by snapcraft-author (patch mode) and snap-builder. Schema 1.1 is additive over 1.0: the OCI fields are optional and default to null/empty in the source-code case. Schema 1.2 is additive over 1.1: adds the optional 'config_check' object recording whether 'snap set' works, and widens 'diagnostics' to every non-denial failure (including 'config-set-failed'). Producers always write the current version.",
+  "description": "Report written by snap-validator and consumed by snapcraft-author (patch mode) and snap-builder. Schema 1.1 is additive over 1.0: the OCI fields are optional and default to null/empty in the source-code case. Schema 1.2 is additive over 1.1: adds the optional 'config_check' object recording whether 'snap set' works, and widens 'diagnostics' to every non-denial failure (including 'config-set-failed'). Schema 1.3 is additive over 1.2: each denial may carry a 'disposition' (fix, expected, investigate) and a 'reason', and 'interface_suggestion' may be null when no interface allows the access; a denial without a disposition is a 'fix'. Producers always write the current version.",
   "type": "object",
   "required": ["schema_version", "snap_name", "confinement", "clean", "denials"],
+  "allOf": [
+    {
+      "if": { "properties": { "clean": { "const": true } } },
+      "then": {
+        "properties": {
+          "denials": { "items": { "required": ["disposition"], "properties": { "disposition": { "const": "expected" } } } },
+          "diagnostics": { "maxItems": 0 }
+        }
+      }
+    }
+  ],
   "properties": {
-    "schema_version": { "enum": ["1.0", "1.1", "1.2"] },
+    "schema_version": { "enum": ["1.0", "1.1", "1.2", "1.3"] },
     "snap_name": { "type": "string" },
     "confinement": { "type": "string" },
     "clean": { "type": "boolean" },
@@ -17,9 +28,30 @@
         "required": ["app", "interface_suggestion", "raw_denial"],
         "properties": {
           "app": { "type": "string" },
-          "interface_suggestion": { "type": "string" },
-          "raw_denial": { "type": "string" }
-        }
+          "interface_suggestion": {
+            "type": ["string", "null"],
+            "description": "The interface to add for a 'fix' denial; null for 'expected' and 'investigate' denials."
+          },
+          "raw_denial": { "type": "string" },
+          "disposition": {
+            "enum": ["fix", "expected", "investigate"],
+            "description": "fix: the app needs the access and the interface allows it. expected: the app still does its job (the validator's behaviour checks pass), so no change is needed. investigate: the app misbehaves but no interface is indicated. Absent means fix."
+          },
+          "reason": {
+            "type": "string",
+            "description": "Why the denial is expected (with the behaviour evidence) or what needs investigating."
+          }
+        },
+        "allOf": [
+          {
+            "if": { "properties": { "disposition": { "const": "fix" } } },
+            "then": { "properties": { "interface_suggestion": { "type": "string" } } }
+          },
+          {
+            "if": { "required": ["disposition"], "properties": { "disposition": { "enum": ["expected", "investigate"] } } },
+            "then": { "required": ["reason"] }
+          }
+        ]
       }
     },
     "diagnostics": {

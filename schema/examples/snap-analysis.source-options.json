@@ -1,5 +1,5 @@
 {
-  "schema_version": "1.3",
+  "schema_version": "1.6",
   "target_arch": null,
   "project": {
     "name": "simple-server",
@@ -9,16 +9,23 @@
     "license": "MIT",
     "grade": "stable"
   },
-  "snap": { "base": "core24", "confinement": "strict", "classic_reason": null },
+  "snap": {
+    "base": "core24",
+    "confinement": "strict",
+    "classic_reason": null,
+    "base_reason": "existing snap/snapcraft.yaml declares core24"
+  },
   "build": {
     "plugin": "dump",
+    "plugin_reason": "dump: the server is a shell script with no build step",
     "plugin_config": { "source": "." },
     "build_packages": [],
     "stage_packages": ["busybox"],
     "override_build_extra": null
   },
   "apps": [
-    { "name": "daemon", "command": "bin/simple-server", "daemon": "simple", "plugs": ["network-bind"], "environment": {} }
+    { "name": "daemon", "command": "bin/simple-server", "daemon": "simple", "plugs": ["network-bind"], "environment": {},
+      "service": { "restart-condition": "on-failure", "restart-delay": "5s", "stop-timeout": "30s" } }
   ],
   "hooks": ["install", "configure"],
   "layouts": {},

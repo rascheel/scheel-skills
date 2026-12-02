@@ -20,7 +20,7 @@ Reference: https://snapcraft.io/docs/explanation/snap-development/system-usernam
 6. [Signal handling](#6-signal-handling)
 7. [snapcraft.yaml snippet](#7-snapcraft-yaml-snippet)
 8. [gosu / su-exec re-exec shebang crash](#8-gosu-su-exec-re-exec-shebang-crash)
-9. [/etc/passwd inode problem in core-base snaps](#9-etcpasswd-inode-problem-in-core-base-snaps)
+9. [Never create users, and never switch to the image's own uid](#9-never-create-users-and-never-switch-to-the-images-own-uid)
 
 ---
 
@@ -136,7 +136,7 @@ exec "$SNAP/usr/bin/myapp" "$@"
 override-build: |
   craftctl default
   sed -i 's/^user\s*=.*/user = _daemon_/' \
-    $SNAPCRAFT_PART_INSTALL/etc/myapp/myapp.conf
+    $CRAFT_PART_INSTALL/etc/myapp/myapp.conf
 ```
 
 ### 4b. setpriv wrapper (non-configurable user)
@@ -164,6 +164,12 @@ parts:
     stage-packages:
       - util-linux   # provides setpriv; add only if not already in rootfs
 ```
+
+**A daemon that drops privileges itself** (the `config_file` method, for example nginx's
+`user _daemon_;`) calls `initgroups()` too. snapd's seccomp allows only `setgroups(0, …)`, so
+it logs `initgroups(_daemon_, 584792) failed (1: Operation not permitted)`. nginx carries on
+and its workers run as `_daemon_`; check that the daemon still serves before treating it as
+a failure. No interface allows it.
 
 **If the application uses `initgroups()` internally** (which calls `setgroups`
 in a way the sandbox blocks), use LD_PRELOAD alongside `setpriv`:
@@ -241,7 +247,7 @@ the privilege drop:
 override-build: |
   craftctl default
   # Fix root-700 config dirs so _daemon_ can traverse them after privilege drop.
-  find $SNAPCRAFT_PART_INSTALL/etc/myapp -type d -exec chmod 755 {} \;
+  find $CRAFT_PART_INSTALL/etc/myapp -type d -exec chmod 755 {} \;
 ```
 
 ### Read-only files shipped in the snap
@@ -313,7 +319,7 @@ parts:
       bin/wrapper.sh: bin/wrapper.sh
     override-build: |
       craftctl default
-      chmod 755 $SNAPCRAFT_PART_INSTALL/bin/wrapper.sh
+      chmod 755 $CRAFT_PART_INSTALL/bin/wrapper.sh
 ```
 
 ---
@@ -344,6 +350,9 @@ exec gosu <service-user> "$BASH_SOURCE" "$@"
 exec gosu <service-user> "$SNAP/usr/bin/bash" "$BASH_SOURCE" "$@"
 ```
 
+**The user must be `_daemon_`**, not the image's own user: see §9. Better still,
+replace `gosu` with `setpriv` (§4b), which needs no name lookup.
+
 **Important:** Use `$SNAP/usr/bin/bash` (the OCI rootfs bash), NOT `/bin/bash` or
 `/usr/bin/bash` (which resolve to the base snap bash). The OCI bash has been linked
 against the OCI libc and will work correctly with the OCI library paths.
@@ -368,91 +377,45 @@ step or in the install hook logic.
 
 ---
 
-## 9. /etc/passwd inode problem in core-base snaps
+## 9. Never create users, and never switch to the image's own uid
 
-**Symptom:** An install hook creates the service user with `useradd`, but at runtime
-the application reports `invalid user '<username>'` when calling `find -user
-<service-user>` or similar utilities that look up usernames.
+Two things look like they work but don't under strict confinement:
 
-**Root cause (core26/core24 base):** The snap namespace sets up a `tmpfs` at `/etc`.
-The `/etc/passwd` bind-mount captures the INODE of the file **at namespace setup time**.
-When `useradd` in the install hook creates a new user, it uses `rename()` to atomically
-replace `/etc/passwd` with a new file (new inode). All snap processes — including the
-service daemon — see the OLD inode (the one captured by the bind-mount at startup) which
-does not contain the newly created user.
+1. **Creating, changing or deleting users** with `useradd`, `groupadd`, `usermod` or
+   `userdel` in a hook or wrapper. A strict snap has no right to change the host's user
+   database. The only interface that grants it, `account-control`, is restricted to
+   device-management snaps. On Ubuntu Core it fails outright. In devmode it can appear to
+   succeed, which hides the problem until the snap runs strict, and nothing removes the
+   user again when the snap is removed.
+2. **Dropping to the image's original uid**, such as `setpriv --reuid 999` or
+   `gosu postgres` where `postgres` is uid 999 in the image. snapd's seccomp policy allows
+   the setuid, setgid and chown family of calls only for root and the snap's declared
+   `system-usernames` (snapd `interfaces/seccomp/backend.go`), so the call fails with
+   `EPERM`.
 
-> **⚠️ Linkage check — do this BEFORE reaching for libnss_wrapper below.**
-> `libnss_wrapper.so` works via `LD_PRELOAD`, which only affects processes that go
-> through the dynamic linker (`ld.so`). If the binary performing the username lookup
-> is **statically linked**, `LD_PRELOAD` is a complete no-op — no environment-variable
-> tweak can make it see the wrapper's NSS data. This is common for privilege-drop
-> tools written in Go (`gosu`, some `su-exec` builds) with `CGO_ENABLED=0`.
->
-> Check every binary that will perform the lookup:
-> ```bash
-> file rootfs/usr/local/bin/gosu   # or whichever binary calls getpwnam/getpwuid
-> ldd  rootfs/usr/local/bin/gosu   # "not a dynamic executable" == statically linked
-> ```
-> - **Dynamically linked** (the common case for the target *application*
->   binary itself) → `libnss_wrapper` below works. Proceed.
-> - **Statically linked** (common for the *privilege-drop tool* specifically,
->   e.g. `gosu`) → `LD_PRELOAD` cannot work for that binary. Do not use
->   libnss_wrapper for it. Instead, replace its invocation with `setpriv` using
->   the **numeric** uid/gid (from §4b above), read directly from the OCI's own
->   `/etc/passwd`/`/etc/group` — `setpriv --reuid <uid> --regid <uid>` performs no
->   NSS lookup at all when given numeric ids, so it works regardless of what
->   `/etc/passwd` the snap namespace exposes:
->   ```bash
->   # Before (fails inside the snap — gosu can't resolve "<service-user>" via NSS):
->   exec gosu <service-user> "$BASH_SOURCE" "$@"
->
->   # After (numeric ids, no NSS lookup, works under any confinement):
->   exec setpriv --reuid 999 --regid 999 --clear-groups -- \
->     "$SNAP/usr/bin/bash" "$BASH_SOURCE" "$@"
->   ```
->   A privilege-drop replacement and a libnss_wrapper setup for the *application*
->   binary are not mutually exclusive — apply whichever the linkage check calls
->   for on each binary independently. (Confirmed case: a statically-linked
->   privilege-drop tool like `gosu` needs the setpriv replacement, while a
->   dynamically-linked application binary still needs libnss_wrapper for its own
->   internal `getpwuid()` calls once running as the dropped-to uid.)
+**Do this instead:**
+- Declare `_daemon_` (§2) and drop to it (§4). snapd creates that user itself; you never
+  create users.
+- Give the app's writable directories to `_daemon_` (§5).
+- Point the app at `_daemon_` wherever it names its user: a config key, env var or CLI
+  flag (§4a). Replace `gosu <image-user>` / `su-exec <image-user>` with
+  `setpriv --reuid _daemon_ --regid _daemon_ --clear-groups` (§4b). This also avoids
+  name lookups in statically linked tools like `gosu`, which can't use NSS shims.
 
-**Solution: libnss_wrapper**
-
-Use `libnss_wrapper.so` (from the OCI rootfs or from `libnss-wrapper` package) to
-redirect all NSS username lookups to a temporary file that has been populated with
-the correct user entries from the OCI image's own `/etc/passwd`.
+**Last resort: the binary hardcodes a lookup of the image's username.** If the app calls
+`getpwnam("postgres")` and nothing can change the name, map that name to the `_daemon_`
+ids with `libnss_wrapper`. This works only for dynamically linked binaries; check with
+`ldd`.
 
 ```bash
-# In library_wrapper.sh — before exec'ing the entrypoint:
-
-# Create temp NSS files from the OCI's own /etc/passwd (which has the service user)
-PASSWD_TMP=$(mktemp /tmp/nss_passwd_XXXXXX)
-GROUP_TMP=$(mktemp /tmp/nss_group_XXXXXX)
-
-grep -E '^(root|<serviceuser>):' "$SNAP/etc/passwd" > "$PASSWD_TMP"
-grep -E '^(root|<servicegroup>):' "$SNAP/etc/group" > "$GROUP_TMP"
-
-# CRITICAL: temp files must be world-readable (chmod 644) so that the service
-# user (after gosu drops privileges) can still read them.
-chmod 644 "$PASSWD_TMP" "$GROUP_TMP"
-
-# CRITICAL: chown the temp files to the service user's UID so that cleanup
-# (rm -f run by the service user after gosu drops privileges) succeeds.
-service_uid=$(stat -c '%u' "$SNAP/home/<serviceuser>" 2>/dev/null || echo "999")
-chown "$service_uid" "$PASSWD_TMP" "$GROUP_TMP"
-
+# In the wrapper, before exec: make "postgres" resolve to _daemon_ (584792).
+NSS_DIR="$SNAP_DATA/nss"; mkdir -p "$NSS_DIR"
+echo "postgres:x:584792:584792::$SNAP_DATA:/usr/sbin/nologin" > "$NSS_DIR/passwd"
+echo "postgres:x:584792:" > "$NSS_DIR/group"
+chmod 644 "$NSS_DIR/passwd" "$NSS_DIR/group"
+# Use the image's arch triplet (aarch64-linux-gnu on arm64); stage libnss-wrapper if the image lacks it.
 export LD_PRELOAD="$SNAP/usr/lib/x86_64-linux-gnu/libnss_wrapper.so"
-export NSS_WRAPPER_PASSWD="$PASSWD_TMP"
-export NSS_WRAPPER_GROUP="$GROUP_TMP"
+export NSS_WRAPPER_PASSWD="$NSS_DIR/passwd" NSS_WRAPPER_GROUP="$NSS_DIR/group"
 ```
 
-**Notes:**
-- `libnss_wrapper.so` is typically present in Debian/Ubuntu OCI images (package
-  `libnss-wrapper`). Check: `ls rootfs/usr/lib/x86_64-linux-gnu/libnss_wrapper.so`.
-- If absent, add `libnss-wrapper` to `stage-packages` in `snapcraft.yaml`.
-- The install hook still needs to create the user (`useradd`) so that tools on the
-  HOST side (outside the snap namespace) that inspect users work correctly. The
-  `libnss_wrapper` approach only fixes the SNAP NAMESPACE visibility issue.
-- This issue is specific to `base: core26` / `base: core24` (and any base using
-  kernel mount namespaces with tmpfs at `/etc`). It does not affect `base: bare`.
+The process still runs as uid 584792 (`_daemon_`). Only the name lookup changes.

@@ -83,12 +83,12 @@ OCI image will fail at install time (`snap install`) with a confusing error:
 find rootfs -name "libc.so.6" -not -type l 2>/dev/null | head -1 | \
   xargs -I{} strings {} 2>/dev/null | grep -oP 'GLIBC_\K[0-9]+\.[0-9]+' | sort -V | tail -1
 
-# Check host / core26 base glibc version
-# Preferred: dpkg-query (works on all architectures on Ubuntu/Debian build hosts)
-dpkg-query --showformat='${Version}' --show libc6 2>/dev/null | sed 's/-[^-]*$//'
-# Fallback if dpkg-query is unavailable (x86-64 hosts only):
-strings /lib/x86_64-linux-gnu/libc.so.6 2>/dev/null \
-  | grep -oP 'GLIBC_\K[0-9]+\.[0-9]+' | sort -V | tail -1
+# Check the BASE SNAP's glibc (not the build host's: dpkg-query would report the host)
+BASE=core26   # the scaffold's base:
+find /snap/$BASE/current/usr/lib -name "libc.so.6" -not -type l 2>/dev/null | head -1 | \
+  xargs -I{} strings {} 2>/dev/null | grep -oP 'GLIBC_\K[0-9]+\.[0-9]+' | sort -V | tail -1
+# If /snap/$BASE isn't installed on the host, run the same command in an LXD container
+# after `snap install $BASE` there.
 ```
 
 **If versions differ — two-part fix:**
@@ -108,7 +108,7 @@ strings /lib/x86_64-linux-gnu/libc.so.6 2>/dev/null \
    step, so the OCI app can find its own libraries without `LD_LIBRARY_PATH`.
    This step is included in the template's `override-build:` after
    `patch_interpreter.sh`. See `references/override-steps-guide.md §2` for the
-   ET_EXEC-only RPATH rule.
+   executables-only RPATH rule.
 
 Together, (1) prevents the base-snap shell crash and (2) ensures the OCI
 application still finds its libraries.

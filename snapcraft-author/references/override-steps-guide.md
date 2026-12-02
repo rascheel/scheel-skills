@@ -16,7 +16,7 @@ manual pre-processing.
 > exist outside the recipe.
 >
 > **Every change to a script run by a part must be followed by
-> `snapcraft clean <part-name> --use-lxd --build-for <target_arch>` before the
+> `snapcraft clean <part-name> --use-lxd` (`clean` takes no `--build-for`) before the
 > next rebuild.** This includes scripts called from `override-build:` or
 > `override-prime:` such as `patch_scripts/*.sh` and `build_scripts/*.sh`.
 > Snapcraft may otherwise reuse the old staged script from the part cache.
@@ -33,14 +33,33 @@ Use these variables inside override scripts instead of hardcoding paths:
 
 | Variable | Meaning | Typical use |
 |---|---|---|
-| `$SNAPCRAFT_PART_INSTALL` | Staging area after build/install step | Patch binaries, create symlinks, set permissions |
-| `$SNAPCRAFT_PART_SRC` | Source directory (pre-build) | Rarely needed; prefer PART_INSTALL |
-| `$SNAPCRAFT_PRIME` | Prime directory (after priming) | Post-prime config mutations |
+| `$CRAFT_PART_INSTALL` | Staging area after build/install step | Patch binaries, create symlinks, set permissions |
+| `$CRAFT_PART_SRC` | Source directory (pre-build) | Rarely needed; prefer PART_INSTALL |
+| `$CRAFT_PRIME` | Prime directory (after priming) | Post-prime config mutations |
 | `$SNAP` | Runtime snap root (`/snap/<name>/current`) | Used inside runtime scripts, **not** in override steps |
 | `$SNAP_COMMON` | Runtime writable data dir | Used inside runtime scripts, **not** in override steps |
 
 Override steps run at **build time**, so `$SNAP` and `$SNAP_COMMON` are not yet
-meaningful. Use `$SNAPCRAFT_PART_INSTALL` for the vast majority of mutations.
+meaningful. Use `$CRAFT_PART_INSTALL` for the vast majority of mutations. (snapcraft
+still sets the old `$SNAPCRAFT_PART_*` names on every base, but its core22 migration guide
+says to move to `CRAFT_`; don't write the old names.)
+
+---
+
+## Docker idioms that break under snapd
+
+- **Logging to `/dev/stdout` or `/dev/stderr`.** Images often symlink their log files there
+  (nginx's `/var/log/nginx/*.log`). Under snapd's service unit those are journald sockets,
+  and opening `/dev/std*` on a socket fails with ENXIO, so the daemon exits at start. Don't
+  restore such symlinks: record a `config_edit` that points the app's logging at `stderr`,
+  at syslog (`/dev/log`), or at files under `$SNAP_COMMON`.
+- **The image's own tools are on `PATH` during the part's overrides.** After the interpreter
+  patching, the image's `ln`, `cp` and friends point at a loader that only exists at
+  runtime, so they fail with "required file not found". Call the build container's tools
+  by absolute path (`/bin/ln`, `/bin/cp`) in that part's `override-*` steps.
+- **Symlinks into `/dev` can't be staged.** craft-parts follows absolute symlinks when it
+  stages, and `/dev/stdout` is a pipe in the build container (`SpecialFileError`). If one
+  is really needed, create it in `override-prime`.
 
 ---
 
@@ -137,15 +156,17 @@ parts:
     override-build: |
       craftctl default
       patchelf --set-interpreter \
-        $SNAPCRAFT_PART_INSTALL/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2 \
-        $SNAPCRAFT_PART_INSTALL/usr/bin/myapp
+        /snap/<snap-name>/current/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2 \
+        "$CRAFT_PART_INSTALL/usr/bin/myapp"
 ```
 
 **Notes:**
-- The interpreter path in `--set-interpreter` must be absolute at **runtime**
-  (i.e. the snap-mounted path: `/snap/<name>/current/lib/…`). However, when
-  patching during build, point to `$SNAPCRAFT_PART_INSTALL/…` — snapcraft
-  resolves this to the runtime path automatically via layout.
+- The interpreter is the **runtime** path of the loader inside the installed snap,
+  `/snap/<snap-name>/current/…`. The kernel reads it literally when the binary starts, and
+  nothing translates it. Never use `$CRAFT_PART_INSTALL/…` here: that path exists only in
+  the build container, so the installed binary fails with "No such file or directory" (or
+  "required file not found") even though it's there.
+- Only the file being patched lives under `$CRAFT_PART_INSTALL`.
 - If `patchelf` is not available in the build environment, add it as a
   `build-package`:
   ```yaml
@@ -169,14 +190,14 @@ patchelf --set-rpath '$ORIGIN/../lib' rootfs/usr/bin/myapp
 override-build: |
   craftctl default
   patchelf --set-rpath '$ORIGIN/../lib:$ORIGIN/../../lib/x86_64-linux-gnu' \
-    $SNAPCRAFT_PART_INSTALL/usr/bin/myapp
+    $CRAFT_PART_INSTALL/usr/bin/myapp
 ```
 
 **Note:** `$ORIGIN` is an ELF token (not a shell variable); quote it carefully
 so the shell does not expand it.
 
-> ⚠️ **CRITICAL: Only patch ELF executables (ET_EXEC) — NEVER patch shared
-> libraries (ET_DYN / .so files).**
+> ⚠️ **CRITICAL: Only patch ELF executables — NEVER patch shared libraries
+> (`.so` files) or the dynamic linker.**
 >
 > Applying `patchelf --set-rpath` to shared libraries (`.so` files) corrupts
 > them. In particular, patching `ld-linux.so.2` (the dynamic linker itself)
@@ -184,11 +205,14 @@ so the shell does not expand it.
 > uses it. If you accidentally patch `.so` files, restore them from a backup
 > (e.g. re-extract the rootfs) — patchelf's changes are not reversible.
 >
-> **How to filter to ET_EXEC only:**
+> **How to select executables only.** The ELF type can't tell them apart: modern
+> executables are position-independent, and `readelf -h` reports them as `DYN`, the same
+> as libraries. Select files that request a program interpreter, and skip `*.so*` names
+> (glibc's `libc.so.6` requests one too):
 > ```bash
-> for f in $(find $SNAPCRAFT_PART_INSTALL -type f -executable); do
->   elf_type=$(readelf -h "$f" 2>/dev/null | sed -n 's/.*Type:[[:space:]]*\([A-Z_]*\).*/\1/p')
->   [ "$elf_type" = "ET_EXEC" ] || continue
+> find "$CRAFT_PART_INSTALL" -type f -executable ! -name '*.so' ! -name '*.so.*' -print0 |
+> while IFS= read -r -d '' f; do
+>   readelf -lW "$f" 2>/dev/null | grep -q 'Requesting program interpreter' || continue
 >   patchelf --force-rpath --set-rpath "$rpath" "$f"
 > done
 > ```
@@ -206,7 +230,7 @@ OCI shell). The base shell will crash with `GLIBC_X.Y not found` if it tries to
 load the OCI image's older libraries. Embedding RPATH avoids this entirely —
 `LD_LIBRARY_PATH` is not needed at the environment level at all.
 
-**For bulk patching of all ET_EXEC binaries**, use `embed_rpath.sh`:
+**For bulk patching of all executables**, use `embed_rpath.sh`:
 ```yaml
 override-build: |
   craftctl default
@@ -234,15 +258,15 @@ override-build: |
   craftctl default
   # Relative symlink (preferred — stays valid inside the snap)
   ln -sf libfoo.so.1.2.3 \
-    $SNAPCRAFT_PART_INSTALL/usr/lib/libfoo.so.1
+    $CRAFT_PART_INSTALL/usr/lib/libfoo.so.1
   # Cross-directory symlink
-  ln -sfT $SNAPCRAFT_PART_INSTALL/usr/lib/libfoo.so.1 \
-    $SNAPCRAFT_PART_INSTALL/usr/lib/x86_64-linux-gnu/libfoo.so.1
+  ln -sfT $CRAFT_PART_INSTALL/usr/lib/libfoo.so.1 \
+    $CRAFT_PART_INSTALL/usr/lib/x86_64-linux-gnu/libfoo.so.1
 ```
 
 **Avoid absolute symlinks** that point to `/usr/lib/…` — they will break at
 runtime because the snap is mounted under `/snap/<name>/current/`. Use
-relative symlinks or paths prefixed with `$SNAPCRAFT_PART_INSTALL`.
+relative symlinks or paths prefixed with `$CRAFT_PART_INSTALL`.
 
 ---
 
@@ -260,8 +284,8 @@ chmod 644 rootfs/etc/myapp/myapp.conf
 ```yaml
 override-build: |
   craftctl default
-  chmod 755 $SNAPCRAFT_PART_INSTALL/usr/bin/myapp
-  chmod 644 $SNAPCRAFT_PART_INSTALL/etc/myapp/myapp.conf
+  chmod 755 $CRAFT_PART_INSTALL/usr/bin/myapp
+  chmod 644 $CRAFT_PART_INSTALL/etc/myapp/myapp.conf
 ```
 
 ---
@@ -283,10 +307,10 @@ override-build: |
   craftctl default
   # Writable data → $SNAP_COMMON at runtime; use the literal string here
   sed -i 's|/var/lib/myapp|$SNAP_COMMON/myapp|g' \
-    $SNAPCRAFT_PART_INSTALL/etc/myapp/myapp.conf
+    $CRAFT_PART_INSTALL/etc/myapp/myapp.conf
   # Read-only snap content → $SNAP at runtime
   sed -i 's|/usr/share/myapp|$SNAP/usr/share/myapp|g' \
-    $SNAPCRAFT_PART_INSTALL/etc/myapp/myapp.conf
+    $CRAFT_PART_INSTALL/etc/myapp/myapp.conf
 ```
 
 > ⚠️ **Shell quoting:** The `sed` replacement strings contain `$SNAP_COMMON`
@@ -310,7 +334,7 @@ rm rootfs/etc/myapp/hardcoded.conf
 ```yaml
 override-build: |
   craftctl default
-  rm -f $SNAPCRAFT_PART_INSTALL/etc/myapp/hardcoded.conf
+  rm -f $CRAFT_PART_INSTALL/etc/myapp/hardcoded.conf
 ```
 
 ---
@@ -346,12 +370,12 @@ step:
 ```yaml
 override-build: |
   craftctl default
-  cat > $SNAPCRAFT_PART_INSTALL/usr/bin/library_wrapper.sh <<'EOF'
+  cat > $CRAFT_PART_INSTALL/usr/bin/library_wrapper.sh <<'EOF'
   #!/bin/bash
   export LD_LIBRARY_PATH=$SNAP/usr/lib/x86_64-linux-gnu:$LD_LIBRARY_PATH
   exec "$@"
   EOF
-  chmod 755 $SNAPCRAFT_PART_INSTALL/usr/bin/library_wrapper.sh
+  chmod 755 $CRAFT_PART_INSTALL/usr/bin/library_wrapper.sh
 ```
 
 ---
@@ -451,7 +475,7 @@ mkdir -p rootfs/var/lib/myapp
 ```yaml
 override-build: |
   craftctl default
-  mkdir -p $SNAPCRAFT_PART_INSTALL/var/lib/myapp
+  mkdir -p $CRAFT_PART_INSTALL/var/lib/myapp
 ```
 
 > **Note:** For writable runtime directories, prefer a `layout` entry pointing
@@ -488,8 +512,8 @@ Create a `patch_scripts/` directory alongside `snapcraft.yaml`:
 snap/
   snapcraft.yaml
 patch_scripts/
-  patch_interpreter.sh      # patchelf --set-interpreter for all ET_EXEC binaries
-  embed_rpath.sh            # patchelf --force-rpath for all ET_EXEC binaries
+  patch_interpreter.sh      # patchelf --set-interpreter for all executables
+  embed_rpath.sh            # patchelf --force-rpath for all executables
   fix_permissions.sh        # chmod / chown mutations
   fix_symlinks.sh           # ln -sf adjustments
   patch_configs.sh          # sed / awk in-file content mutations
@@ -504,15 +528,15 @@ Whenever one of these scripts is created or edited, clean the part that invokes
 it before rebuilding:
 
 ```bash
-snapcraft clean <part-name> --use-lxd --build-for <target_arch>
-snapcraft --use-lxd --build-for <target_arch>
+snapcraft clean <part-name> --use-lxd
+snapcraft pack --use-lxd
 ```
 
 ### Script conventions
 
 Each patch script should:
 
-1. Accept `$SNAPCRAFT_PART_INSTALL` (or the relevant snapcraft variable) from the
+1. Accept `$CRAFT_PART_INSTALL` (or the relevant snapcraft variable) from the
    environment — **never hardcode absolute host paths**.
 2. Exit non-zero on failure so `snapcraft` aborts the build immediately.
 3. Be idempotent (safe to run more than once; use `-f` on `rm`, `ln -sf`, etc.).
@@ -523,7 +547,7 @@ Minimal template:
 ```bash
 #!/bin/bash
 set -euo pipefail
-INSTALL="${SNAPCRAFT_PART_INSTALL:?SNAPCRAFT_PART_INSTALL is not set}"
+INSTALL="${CRAFT_PART_INSTALL:?CRAFT_PART_INSTALL is not set}"
 
 echo "[patch_scripts/fix_permissions.sh] applying permission fixes"
 chmod 755 "$INSTALL/usr/bin/myapp"
@@ -549,9 +573,8 @@ parts:
       "$CRAFT_PROJECT_DIR"/patch_scripts/patch_configs.sh
 ```
 
-> **`$CRAFT_PROJECT_DIR` vs `$SNAPCRAFT_PROJECT_DIR`:** In snapcraft ≥ 7 / core24
-> projects, use `$CRAFT_PROJECT_DIR`. In older snapcraft 6 / core22 projects, use
-> `$SNAPCRAFT_PROJECT_DIR`. Both point to the directory containing `snapcraft.yaml`.
+> **`$CRAFT_PROJECT_DIR`** is the project directory on core22, core24 and core26. snapcraft
+> still sets `$SNAPCRAFT_PROJECT_DIR` too, but don't write the old name.
 
 ### Relationship to inline override commands
 
@@ -577,16 +600,16 @@ Choose whichever keeps the recipe most readable:
 python3 <skill-dir>/scripts/patch_snapcraft.py \
   --snapcraft snap/snapcraft.yaml \
   --part oci-container \
-  --override-build "patchelf --set-interpreter \$SNAPCRAFT_PART_INSTALL/lib/ld.so \$SNAPCRAFT_PART_INSTALL/usr/bin/myapp" \
-  --override-build "chmod 755 \$SNAPCRAFT_PART_INSTALL/usr/bin/myapp" \
+  --override-build "patchelf --set-interpreter /snap/myapp/current/lib64/ld-linux-x86-64.so.2 \$CRAFT_PART_INSTALL/usr/bin/myapp" \
+  --override-build "chmod 755 \$CRAFT_PART_INSTALL/usr/bin/myapp" \
   --dry-run
 
 # Apply for real
 python3 <skill-dir>/scripts/patch_snapcraft.py \
   --snapcraft snap/snapcraft.yaml \
   --part oci-container \
-  --override-build "patchelf --set-interpreter \$SNAPCRAFT_PART_INSTALL/lib/ld.so \$SNAPCRAFT_PART_INSTALL/usr/bin/myapp" \
-  --override-build "chmod 755 \$SNAPCRAFT_PART_INSTALL/usr/bin/myapp"
+  --override-build "patchelf --set-interpreter /snap/myapp/current/lib64/ld-linux-x86-64.so.2 \$CRAFT_PART_INSTALL/usr/bin/myapp" \
+  --override-build "chmod 755 \$CRAFT_PART_INSTALL/usr/bin/myapp"
 ```
 
 **Script behaviour:**
@@ -623,8 +646,8 @@ steps call, verify they are equivalent to the manual change:
 
 ```bash
 # Clean just the affected part and rebuild
-snapcraft clean oci-container --use-lxd --build-for <target_arch>
-snapcraft --use-lxd --build-for <target_arch>
+snapcraft clean oci-container --use-lxd
+snapcraft pack --use-lxd
 
 # Inspect the result in prime/
 ldd prime/usr/bin/myapp          # ELF interpreter correct?

@@ -1,14 +1,15 @@
 # OCI Analysis Output Contract
 
 Use this JSON shape when writing `snap-analysis.json` for OCI input. The authoritative
-machine-validated contract is `../../schema/snap-analysis.schema.json`.
+machine-validated contract is `schema/snap-analysis.schema.json` in the scheel-skills
+repository (it isn't installed with the skill).
 
 ```json
 {
-  "schema_version": "1.3",
+  "schema_version": "1.6",
   "project": { "name": "...", "version": "...", "summary": "...", "description": "...", "license": null, "grade": "stable | devel" },
-  "snap": { "base": "<scaffold base:, currently core26>", "confinement": "strict", "classic_reason": null },
-  "build": { "plugin": "dump", "plugin_config": { "source": "<rootfs_path>", "source-type": "local" }, "build_packages": [], "stage_packages": [], "override_build_extra": null },
+  "snap": { "base": "<scaffold base:, currently core26>", "base_reason": "docker-to-snap scaffold", "target_os": "ubuntu | ubuntu-core", "target_os_reason": "<user chose it | default: snap-builder passed no target>", "confinement": "strict", "classic_reason": null },
+  "build": { "plugin": "dump", "plugin_reason": "dump: packages the rootfs extracted by docker-to-snap", "plugin_config": { "source": "<rootfs_path>", "source-type": "local" }, "build_packages": [], "stage_packages": [], "override_build_extra": null },
   "apps": [ { "name": "...", "command": "<wrapper path>", "daemon": null, "plugs": ["..."], "environment": {} } ],
   "hooks": [],
   "layouts": { "<snap-path>": { "bind": "<snap-variable-path>" } },

@@ -15,12 +15,12 @@ Usage:
     python3 scripts/patch_snapcraft.py \\
         --snapcraft snap/snapcraft.yaml \\
         --part oci-container \\
-        --override-build "patchelf --set-interpreter \\$SNAPCRAFT_PART_INSTALL/lib/ld.so \\$SNAPCRAFT_PART_INSTALL/usr/bin/myapp" \\
-        --override-build "chmod 755 \\$SNAPCRAFT_PART_INSTALL/usr/bin/myapp"
+        --override-build "patchelf --set-interpreter /snap/myapp/current/lib64/ld-linux-x86-64.so.2 \\$CRAFT_PART_INSTALL/usr/bin/myapp" \\
+        --override-build "chmod 755 \\$CRAFT_PART_INSTALL/usr/bin/myapp"
 
 Options:
     --snapcraft PATH       Path to snapcraft.yaml (auto-detected if omitted)
-    --app NAME             App to add plugs to (uses first app found if omitted)
+    --app NAME             App to add plugs to; repeat for several apps (first app if omitted)
     --plugs NAME ...       One or more snap interface names to add as plugs
     --layout PATH BIND     Add a layout entry binding PATH to BIND (repeatable)
     --part NAME            Part name to add override steps to (required with --override-*)
@@ -39,9 +39,10 @@ Exit codes:
     5  Named --part not found in the parts section of snapcraft.yaml
     6  --override-build or --override-prime used without --part
 
-Layout target paths that violate the snapcraft layouts specification are
-skipped with a WARNING rather than causing a hard failure. Forbidden paths
-are listed in references/layout-constraints.md.
+Layouts that snapd would reject (see validate_layout below, which mirrors
+snapd's snap/validate.go) are skipped with a WARNING naming the rule, rather than
+causing a hard failure. They are checked against the layouts already in the
+manifest, so nested layouts are caught too.
 
 Override steps:
     --override-build appends shell commands after craftctl default in the named
@@ -74,10 +75,28 @@ try:
     def _load_yaml(text: str):
         ry = _RYAML()
         ry.preserve_quotes = True
+        # snapcraft's usual style: "plugs:" then "  - name" (keeps diffs minimal)
+        ry.indent(mapping=2, sequence=4, offset=2)
         return ry.load(text), ry
 
     def _dump_yaml(data, stream, backend) -> None:
-        backend.dump(data, stream)
+        # The custom list indentation can make ruamel write a wrong block-scalar
+        # indentation indicator (`|4` for a script that starts with a blank line), which
+        # no longer parses. Check the styled output reads back the same as ruamel's
+        # default style, and fall back to the default style when it doesn't.
+        import io as _io
+        styled = _io.StringIO()
+        backend.dump(data, styled)
+        plain_yaml = _RYAML()
+        plain_yaml.preserve_quotes = True
+        plain = _io.StringIO()
+        plain_yaml.dump(data, plain)
+        safe = _RYAML(typ="safe", pure=True)
+        try:
+            ok = safe.load(styled.getvalue()) == safe.load(plain.getvalue())
+        except Exception:
+            ok = False
+        stream.write(styled.getvalue() if ok else plain.getvalue())
 
 except ImportError:
     _ruamel_available = False
@@ -115,11 +134,13 @@ def _make_block_scalar(text: str):
 
 
 # ---------------------------------------------------------------------------
-# Layout target path validation
-# Source: https://documentation.ubuntu.com/snapcraft/stable/reference/layouts/#requirements
+# Layout validation
+# Source of truth: snapd snap/validate.go (ValidateLayoutAll, layoutRejectionList,
+# ValidateLayout), checked against canonical/snapd master b7574cf (2026-10-15).
+# The rules are restated in references/snapcraft-reference.md ("Layouts").
 # ---------------------------------------------------------------------------
 
-# Paths explicitly forbidden by the snapcraft layouts specification.
+# snapd layoutRejectionList: nothing in or under these may be a layout target.
 FORBIDDEN_LAYOUT_TARGETS: frozenset[str] = frozenset([
     "/boot",
     "/dev",
@@ -139,63 +160,112 @@ FORBIDDEN_LAYOUT_TARGETS: frozenset[str] = frozenset([
     "/var/snap",
 ])
 
+# snapd ValidateLayoutAll: a layout may not create a new top-level directory, so its
+# first path component must be one of these (the core snap's top-level directories).
+ALLOWED_TOP_LEVEL_DIRS: frozenset[str] = frozenset([
+    "bin", "etc", "lib", "lib64", "meta", "mnt", "opt", "root", "sbin",
+    "snap", "srv", "usr", "var", "writable",
+])
 
-def validate_layout_target(path: str) -> list[str]:
-    """
-    Return a list of human-readable violation strings for the given layout
-    target path.  An empty list means the path is valid.
+# snapd ValidateLayout: bind, bind-file and symlink sources must live in these areas.
+ALLOWED_SOURCE_VARS: tuple[str, ...] = ("$SNAP_DATA", "$SNAP_COMMON", "$SNAP")
 
-    Rules enforced:
-      1. Path must be absolute (starts with '/').
-      2. Path must not exactly match or be a subdirectory of any entry in
-         FORBIDDEN_LAYOUT_TARGETS (the denylist applies to the entire subtree).
-      3. Path must not be a direct child of '/' (depth == 1 component).
+
+def _is_within(path: str, prefix: str) -> bool:
+    return path == prefix or path.startswith(prefix.rstrip("/") + "/")
+
+
+def validate_layout_source(source: str) -> list[str]:
+    """Return violations for a bind/bind-file/symlink source (empty list = valid)."""
+    for var in ALLOWED_SOURCE_VARS:
+        rest = source[len(var):]
+        if source.startswith(var) and (rest == "" or rest.startswith("/")):
+            return []
+    return [
+        f"  source '{source}': must start with $SNAP, $SNAP_DATA or $SNAP_COMMON (snapd rule).\n"
+        "    Layouts can only point into the snap's own areas; $SNAP_USER_DATA, $XDG_RUNTIME_DIR\n"
+        "    and host paths are rejected."
+    ]
+
+
+def validate_layout(target: str, source: str, existing=(), snap_name: str | None = None) -> list[str]:
     """
+    Return human-readable violations for one layout entry (empty list = valid).
+
+    snapd rules:
+      1. target is absolute
+      2. target is not in or under FORBIDDEN_LAYOUT_TARGETS
+      3. target's top-level directory is in ALLOWED_TOP_LEVEL_DIRS (at any depth)
+      4. target is not under another snap's /snap/<name>
+      5. target is not nested with a target in *existing* (either direction)
+      6. source starts with $SNAP, $SNAP_DATA or $SNAP_COMMON
+    Skills' own rule:
+      7. target is not a whole top-level directory (e.g. /opt, /usr)
+    """
+    if not target.startswith("/"):
+        return [f"  '{target}': not an absolute path — must start with '/'."]
+
     errors: list[str] = []
+    components = [p for p in target.split("/") if p]
 
-    if not path.startswith("/"):
-        errors.append(f"  '{path}': not an absolute path — must start with '/'.")
-        return errors  # remaining checks require absolute path
-
-    for forbidden in FORBIDDEN_LAYOUT_TARGETS:
-        if path == forbidden or path.startswith(forbidden + "/"):
-            errors.append(
-                f"  '{path}': falls within the snapcraft layouts denylist entry '{forbidden}'.\n"
-                "    The denylist applies to the listed paths and all their subdirectories.\n"
-                "    See references/layout-constraints.md §2 for the full list and §4 for workarounds."
-            )
-            break  # one match is enough
-
-    components = [p for p in path.split("/") if p]
-    if len(components) == 1:
+    off_limits = next((f for f in sorted(FORBIDDEN_LAYOUT_TARGETS) if _is_within(target, f)), None)
+    if off_limits:
+        # Most of these are also not allowed top-level directories; report the
+        # more specific rule only.
         errors.append(
-            f"  '{path}': is a direct child of '/' — root-level layout targets are not allowed.\n"
-            "    See references/layout-constraints.md §4 for workarounds (patchelf, env-var overrides)."
+            f"  '{target}': in an off-limits area ('{off_limits}' and everything under it; snapd rule).\n"
+            "    See references/layout-constraints.md (OCI) or the snapcraft reference for workarounds."
+        )
+    elif components and components[0] not in ALLOWED_TOP_LEVEL_DIRS:
+        errors.append(
+            f"  '{target}': '/{components[0]}' is not a top-level directory snapd allows a layout in\n"
+            "    (a layout can't create a new top-level directory). Point the app at\n"
+            "    $SNAP_COMMON/<path> or $SNAP/<path> instead."
+        )
+    elif len(components) == 1:
+        errors.append(
+            f"  '{target}': lays out a whole top-level directory, hiding the base's copy\n"
+            "    (snapd allows this, but the skills don't). Lay out the subdirectory the app needs."
         )
 
+    if len(components) >= 2 and components[0] == "snap" and components[1] != snap_name:
+        errors.append(f"  '{target}': under /snap/{components[1]}, which belongs to another snap (snapd rule).")
+
+    for other in existing:
+        if other == target:
+            continue
+        if _is_within(target, other) or _is_within(other, target):
+            errors.append(
+                f"  '{target}': nested with the layout '{other}' (snapd rejects a layout underneath another)."
+            )
+            break
+
+    errors += validate_layout_source(source)
     return errors
 
 
-def filter_valid_layouts(layouts: list[tuple[str, str]]) -> list[tuple[str, str]]:
+def filter_valid_layouts(layouts: list[tuple[str, str]], manifest: dict | None = None) -> list[tuple[str, str]]:
     """
-    Return only the layout pairs whose target path is valid.
-    Invalid targets are printed as WARNINGs and silently dropped so the script
-    can still apply the remaining (valid) entries.
+    Return only the layout pairs snapd would accept, checked against the layouts
+    already in *manifest* and against earlier entries in *layouts*.
+    Invalid entries are printed as WARNINGs and dropped so the remaining (valid)
+    entries can still be applied.
     """
+    manifest = manifest or {}
+    snap_name = manifest.get("name")
+    existing = list((manifest.get("layout") or {}).keys())
     valid: list[tuple[str, str]] = []
     for dest, bind in layouts:
-        errors = validate_layout_target(dest)
+        errors = validate_layout(dest, bind, existing + [d for d, _ in valid], snap_name)
         if errors:
             print(
-                f"WARNING: Skipping layout '{dest}' — invalid target path:\n"
+                f"WARNING: Skipping layout '{dest}' -> '{bind}':\n"
                 + "\n".join(errors)
                 + "\n  If the application lets you configure this path (e.g. via an"
-                + "\n  environment variable or config file), you can ignore this warning"
-                + "\n  and redirect the path at runtime instead:"
+                + "\n  environment variable or config file), redirect it at runtime instead:"
                 + "\n    - For writable paths: point to $SNAP_COMMON/<subpath> (persists"
                 + "\n      across upgrades) or $HOME/<subpath> (per-user, needs home plug)."
-                + "\n    - For read-only paths shipped in the snap: point to $SNAP/<subpath>."
-                + "\n  Otherwise, consult references/layout-constraints.md for alternatives.",
+                + "\n    - For read-only paths shipped in the snap: point to $SNAP/<subpath>.",
                 file=sys.stderr,
             )
         else:
@@ -255,6 +325,18 @@ def ensure_dict(obj, key: str) -> dict:
 # Core patch logic
 # ---------------------------------------------------------------------------
 
+def _append_keeping_trailing_comment(seq: list, item) -> None:
+    """Append *item*; with ruamel, move a trailing comment or blank line off the old last item.
+
+    ruamel attaches the blank line that follows a list to its last item, so a plain append
+    would put the new item after that blank line.
+    """
+    seq.append(item)
+    ca = getattr(seq, "ca", None)
+    if ca is not None and len(seq) >= 2 and (len(seq) - 2) in ca.items:
+        ca.items[len(seq) - 1] = ca.items.pop(len(seq) - 2)
+
+
 def patch(data: dict, app_name: str | None, plugs: list[str], layouts: list[tuple[str, str]]) -> tuple[list[str], list[str]]:
     """
     Mutate *data* in-place, adding plugs and layout entries.
@@ -288,7 +370,7 @@ def patch(data: dict, app_name: str | None, plugs: list[str], layouts: list[tupl
         current_plugs = ensure_list(app, "plugs")
         for plug in plugs:
             if plug not in current_plugs:
-                current_plugs.append(plug)
+                _append_keeping_trailing_comment(current_plugs, plug)
                 added_plugs.append(plug)
 
     # --- Add layouts ---
@@ -399,7 +481,8 @@ def parse_args() -> argparse.Namespace:
         epilog=__doc__,
     )
     p.add_argument("--snapcraft", metavar="PATH", help="Path to snapcraft.yaml (auto-detected if omitted)")
-    p.add_argument("--app", metavar="NAME", help="App name to add plugs to (uses first app if omitted)")
+    p.add_argument("--app", metavar="NAME", action="append",
+                   help="App to add plugs to; repeat for several apps (uses first app if omitted)")
     p.add_argument("--plugs", nargs="+", metavar="NAME", default=[], help="Snap interface names to add as plugs")
     p.add_argument(
         "--layout",
@@ -458,10 +541,6 @@ def main() -> None:
         )
         sys.exit(6)
 
-    # Filter layout targets — invalid ones are warned and skipped.
-    if args.layouts:
-        args.layouts = filter_valid_layouts(args.layouts)
-
     snapcraft_path = find_snapcraft(args.snapcraft)
     raw = snapcraft_path.read_text(encoding="utf-8")
 
@@ -479,7 +558,17 @@ def main() -> None:
             file=sys.stderr,
         )
 
-    added_plugs, added_layouts = patch(data, args.app, args.plugs, args.layouts)
+    # Check layouts against snapd's rules and the manifest's existing layouts —
+    # invalid ones are warned and skipped.
+    if args.layouts:
+        args.layouts = filter_valid_layouts(args.layouts, data)
+
+    added_plugs, added_layouts = [], []
+    for i, app_name in enumerate(args.app or [None]):
+        # Layouts are top-level: apply them with the first app only.
+        a_plugs, a_layouts = patch(data, app_name, args.plugs, args.layouts if i == 0 else [])
+        added_plugs += [p for p in a_plugs if p not in added_plugs]
+        added_layouts += a_layouts
     added_build_cmds, added_prime_cmds = patch_override_steps(
         data, args.part, args.override_build, args.override_prime
     ) if has_override else ([], [])

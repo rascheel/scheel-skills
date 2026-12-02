@@ -7,7 +7,7 @@ A set of AI agent skills that automate the full lifecycle of packaging applicati
 | Skill | Purpose |
 |-------|---------|
 | **snap-builder** | **Start here.** Entry point for the full pipeline: analyze → package → validate → patch → rebuild (looping until clean or max iterations) |
-| **snap-analyzer** | Scans a codebase and produces `snap-analysis.json` — a structured packaging specification covering language, plugin, interfaces, hooks, and layouts |
+| **snap-analyzer** | Scans a codebase and produces `snap-analysis.json` — a structured packaging specification covering base, target OS (Ubuntu or Ubuntu Core), language, plugin, extensions, interfaces, hooks, and layouts |
 | **snap-oci-analyzer** | Analyzes OCI/container input and produces the same specification with OCI-specific packaging facts (extracts images with [docker-to-snap](https://github.com/canonical/docker-to-snap), cloned automatically when missing) |
 | **snapcraft-author** | Pipeline stage: reads `snap-analysis.json` and generates `snap/snapcraft.yaml`, lifecycle hooks, and `SNAP_PACKAGING.md`, then builds the snap |
 | **snap-validator** | Installs the snap in a clean LXD container, exercises all apps/daemons, captures AppArmor/SecComp denials, and writes `snap-validation-results.json` |
@@ -18,7 +18,8 @@ A set of AI agent skills that automate the full lifecycle of packaging applicati
 ### Pipeline Architecture
 
 `snap-builder` is the entry point: it detects the input type, runs one of the two
-analyzers, then drives snapcraft-author and snap-validator in a build loop. Everything inside the
+analyzers, confirms the recommended base (core26 unless the project points elsewhere) and
+target OS with you, then drives snapcraft-author and snap-validator in a build loop. Everything inside the
 double-lined frame runs under its control:
 
 ```
