@@ -3,7 +3,7 @@
 validate_contracts.py — LXD-free contract gate for the snap-builder pipeline.
 
 Validates snap-analysis.json (schema 1.0 through 1.6) and snap-validation-results.json
-(schema 1.0 through 1.2) against the documented shapes. It is the living definition of the "additive, optional-field" promise
+(schema 1.0 through 1.3) against the documented shapes. It is the living definition of the "additive, optional-field" promise
 between snap-analyzer / snap-oci-analyzer, snapcraft-author, and snap-validator.
 
 Usage:
@@ -49,7 +49,7 @@ def _validate_with_jsonschema(instance, schema):
 
 def _fallback_check(instance, schema, path="$"):
     """Minimal draft-07 subset: required, type, enum, const, pattern, if/then, allOf,
-    nested properties/items, additionalProperties (false or a schema), contains and minItems.
+    nested properties/items, additionalProperties (false or a schema), contains, minItems and maxItems.
 
     Not a full validator — it catches the structural breakages this gate cares about
     (missing required keys, wrong scalar types, bad enum values) without a dependency.
@@ -117,6 +117,8 @@ def _fallback_check(instance, schema, path="$"):
                 errors += _fallback_check(item, schema["items"], f"{path}[{i}]")
         if "minItems" in schema and len(instance) < schema["minItems"]:
             errors.append(f"{path}: expected at least {schema['minItems']} item(s), got {len(instance)}")
+        if "maxItems" in schema and len(instance) > schema["maxItems"]:
+            errors.append(f"{path}: expected at most {schema['maxItems']} item(s), got {len(instance)}")
         if "contains" in schema and not any(
             not _fallback_check(item, schema["contains"]) for item in instance
         ):
@@ -195,6 +197,8 @@ def main():
              "analysis (ubuntu-core, graphical)", True),
             (os.path.join(ex, "snap-validation-results.oci.json"), results_schema, "results (oci)", True),
             (os.path.join(ex, "snap-validation-results.source.json"), results_schema, "results (source)", True),
+            (os.path.join(ex, "snap-validation-results.expected-denials.json"), results_schema,
+             "results (clean with expected denials)", True),
             (os.path.join(ex, "snap-validation-results.failure.json"), results_schema, "results (failure)", True),
             (os.path.join(ex, "snap-validation-results.config-failure.json"), results_schema,
              "results (config-set-failed)", True),
@@ -214,6 +218,12 @@ def main():
              "invalid analysis (service on a command app)", False),
             (os.path.join(bad, "snap-analysis.build-environment-not-string.json"), analysis_schema,
              "invalid analysis (build_environment value not a string)", False),
+            (os.path.join(bad, "snap-validation-results.clean-with-fix-denial.json"), results_schema,
+             "invalid results (clean with a fix denial)", False),
+            (os.path.join(bad, "snap-validation-results.expected-without-reason.json"), results_schema,
+             "invalid results (expected denial without a reason)", False),
+            (os.path.join(bad, "snap-validation-results.fix-without-interface.json"), results_schema,
+             "invalid results (fix denial without an interface)", False),
         ]
     if args.analysis:
         checks.append((args.analysis, analysis_schema, f"analysis ({args.analysis})", True))

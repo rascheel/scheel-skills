@@ -33,9 +33,14 @@ The living definition of the two JSON files the `snap-builder` sub-agents exchan
   carries every failure that is not a confinement denial, whether found before the snap
   runs (for example, `missing-snap`) or while exercising it (for example,
   `config-set-failed`); any diagnostic makes `clean` false.
+  Schema **1.3** = schema 1.2 **plus** a `disposition` and `reason` on each denial: `fix`
+  (an interface allows the access and the app needs it), `expected` (the app still does its
+  job, so nothing changes) or `investigate` (the app misbehaves, no interface indicated).
+  `interface_suggestion` may be null when no interface allows the access. A denial without a
+  disposition is a `fix`. `clean: true` allows only `expected` denials and no diagnostics.
 
 Every bump is **additive**: an older producer/consumer still interoperates. Producers always
-write the current version (`1.6` for the analysis, `1.2` for results), whichever optional
+write the current version (`1.6` for the analysis, `1.3` for results), whichever optional
 fields they populate; consumers accept every version.
 
 ## Snap options require a `configure` hook

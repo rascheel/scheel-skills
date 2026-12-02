@@ -9,7 +9,7 @@ description: >
 license: "Apache-2.0"
 metadata:
   author: "Canonical"
-  version: "2.4.0"
+  version: "2.5.0"
   summary: "End-to-end snap pipeline for source or OCI input: delegates analysis, packaging, validation, and iterative patching to focused sub-agents."
   tags:
     - snap
@@ -57,7 +57,7 @@ The sub-agents communicate exclusively through these files. `snap-analysis.json`
 transient hand-off artifact and lives under `/tmp` (project-scoped:
 `/tmp/snap-analysis-$(basename "$PWD").json`); the rest live in the project root.
 `snap-analysis.json` is at schema **`1.6`**; `snap-validation-results.json` is at schema
-**`1.2`** — both additive over their prior versions (new optional fields only), so an older
+**`1.3`** — both additive over their prior versions (new optional fields only), so an older
 producer/consumer still interoperates. Producers always write the current version.
 
 | File | Written by | Read by | Purpose |
@@ -326,10 +326,13 @@ Read `snap-validation-results.json`, and branch on the *kind* of result:
    counter, and return to **Step 3.1**. If the counter = 3, exit the loop to Phase 4 and
    report the devmode failure separately (do **not** count these against the 5-iteration
    denial cap).
-3. **`clean == true`** → the denial loop is done. If OCI mode, go to **Phase 3.5**
-   (reproducibility); otherwise go to **Phase 4**.
-4. **`clean == false`** (denials present) → if the denial counter < 5, continue to Step 3.4;
-   if = 5, exit the loop to Phase 4 carrying the unresolved denials for the final report.
+3. **`clean == true`** → the denial loop is done (any denials left are `expected`). If OCI
+   mode, go to **Phase 3.5** (reproducibility); otherwise go to **Phase 4**.
+4. **`clean == false`** with at least one `fix` denial (or one without a `disposition`) →
+   if the denial counter < 5, continue to Step 3.4; if = 5, exit the loop to Phase 4
+   carrying the unresolved denials for the final report.
+5. **`clean == false`** with only `expected` and `investigate` denials → exit the loop to
+   Phase 4: patching can't help. Report the `investigate` ones under "Unresolved Denials".
 
 ### 3.4 Delegate to: `snapcraft-author` (patch mode)
 
@@ -392,7 +395,7 @@ Present a consolidated summary to the user.
 | Store-review-only interfaces | list from `store_review_interfaces[]`, or `None` |
 | Reproducibility | ✅ clean / ⚠️ N unresolved diffs after 3 iterations / `—` (non-OCI) |
 | Snap option check | ✅ `<key>` changed to `<value>` / ✅ `<key>` re-applied / ⚠️ not run: `<reason>` / ❌ failed / `—` (no snap options) |
-| Final status | ✅ Clean — no denials / ⚠️ Unresolved denials after 5 iterations |
+| Final status | ✅ Clean (N expected denials listed below) / ⚠️ Unresolved denials after 5 iterations / ⚠️ Denials to investigate |
 
 ### Files Produced
 
@@ -438,10 +441,15 @@ and warn that these (`snapd-control`, `system-files`, `docker-support`,
 `kubernetes-support`) cannot be self-connected — the snap needs Snap Store manual review
 before distribution. See `snap-validator`'s `references/install-and-verify.md`.
 
-### Unresolved Denials (if loop exhausted)
+### Expected Denials (if any)
 
-If the loop hit the 5-iteration limit, list the remaining entries from the final
-`snap-validation-results.json` and suggest:
+List each `expected` denial with its app and `reason`, and say that these are logged but
+don't affect the app, so no plug was added for them. Someone should glance at the reasons.
+
+### Unresolved Denials (if loop exhausted, or any `investigate` denial)
+
+If the loop hit the 5-iteration limit, or a denial is marked `investigate`, list those
+entries from the final `snap-validation-results.json` and suggest:
 
 1. Run `snap run --shell <snap-name>.<app>` and reproduce the failure manually
 2. For failures without a clear denial, use `snap-validator`'s `references/debugging.md`

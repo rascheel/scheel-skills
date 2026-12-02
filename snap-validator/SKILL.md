@@ -8,7 +8,7 @@ description: >
 license: "Apache-2.0"
 metadata:
   author: "Canonical"
-  version: "1.7.0"
+  version: "1.8.0"
   summary: "Runs a snap in LXD: reports denials, devmode, store-review interfaces, and arch-aware test env; OCI reproducibility — never patches yaml."
   tags:
     - snap
@@ -275,8 +275,12 @@ later, in a `kauditd_printk_skb: N callbacks suppressed` line. A new container's
 services are noisiest just after boot, so wait about 30 s after setup before the first run,
 and at least 10 s between runs. If that line appears after `$T`, or an app's run comes back empty while the app
 reported a permission error, run it again and merge the results. Never treat a run with
-suppressed messages as clean. Rerun an app at most twice; if every run had suppressed
-messages, add a `denial-check-incomplete` diagnostic naming the app, so `clean` is false.
+suppressed messages as clean, with one exception: if every denial visible in that run is a
+kind already recorded as `expected` for that app (a daemon's many workers repeating the
+same harmless denial fill the limit by themselves), the lost lines are almost certainly
+repeats. Count the run, and say so in that denial's `reason`. Otherwise rerun the app at
+most twice; if every run still had suppressed messages, add a `denial-check-incomplete`
+diagnostic naming the app, so `clean` is false.
 
 ### 3.2 Daemons
 
@@ -297,15 +301,29 @@ For every denial captured, record:
 1. **App name** — which app entry triggered it
 2. **snappy-debug suggestion** — e.g., `suggested plug: network-bind`
 3. **Raw AppArmor line** — for traceability in the summary
+4. **Disposition and reason.** Not every denial is a bug: many well-behaved snaps log
+   denials for access they don't need, and adding a plug to silence one grants more than the
+   app needs. Classify each one:
+
+   | Disposition | When | `interface_suggestion` |
+   |---|---|---|
+   | `fix` | The app needs the access: something it should do failed (an error, a non-zero exit, a failed request, a service that stopped) and an interface allows it | That interface |
+   | `expected` | The app still does its job: the behaviour checks for this app passed (exit status, requests answered, service active, workers running as intended). Say which check passed in `reason` | `null`, so no one adds a plug the app doesn't need. Quote snappy-debug's suggestion in `reason` if it made one |
+   | `investigate` | The app misbehaves but nothing points to an interface | `null` |
+
+   Judge by behaviour, not by whether a plug exists. A denial can be `expected` only when
+   that app's checks passed. `references/denial-to-interface.md` lists denials known to be
+   harmless; for one not on that list, say in `reason` why the app is unaffected.
 
 Consult `references/denial-to-interface.md` when snappy-debug gives no explicit
 suggestion — it maps common denial patterns to the correct snap interface. When an app
 fails without any denial (missing files, silent `EACCES`, a hang, a crash at launch), use
 `references/debugging.md` (`snap run --strace`, `--debug-log`, `snap changes`, …) and
-record what it shows in the summary. An error with no denial that doesn't stop the app
-(for example `initgroups(_daemon_, …) failed (1: Operation not permitted)`: snapd allows
-only `setgroups(0, …)`, and daemons that drop to `_daemon_` keep running) goes in the
-summary, not in `diagnostics[]`.
+record what it shows in the summary. An error that doesn't stop the app goes in the
+summary, not in `diagnostics[]`; when it comes with a denial (for example
+`initgroups(_daemon_, …) failed (1: Operation not permitted)` with a seccomp `setgroups`
+denial: snapd allows only `setgroups(0, …)`, and daemons that drop to `_daemon_` keep
+running), record that denial as `expected`.
 
 ### 3.4 Store-review-only interface detection
 
@@ -392,20 +410,22 @@ Identify which `apps:` entry in `snapcraft.yaml` caused each denial.
 ### 4.2 Write snap-validation-results.json
 
 Write `snap-validation-results.json` to the project root using this schema. Always write
-the current version, `"1.2"`. All base fields are unchanged; the OCI fields and
+the current version, `"1.3"`. All base fields are unchanged; the OCI fields and
 `config_check` are optional and take their null/empty defaults in the base case, so older
 consumers keep working:
 
 ```json
 {
-  "schema_version": "1.2",
+  "schema_version": "1.3",
   "snap_name": "<name>",
   "confinement": "<confinement>",
   "clean": false,
   "denials": [
     {
       "app": "<app-name>",
-      "interface_suggestion": "<plug-name>",
+      "interface_suggestion": "<plug-name, or null when no interface is needed or exists>",
+      "disposition": "fix | expected | investigate",
+      "reason": "<for expected/investigate: the behaviour evidence or what to look at>",
       "raw_denial": "<full AppArmor/SecComp log line>"
     }
   ],
@@ -431,11 +451,13 @@ consumers keep working:
 }
 ```
 
-- Set `"clean": true` only when `devmode_pass` is true and `denials[]` and `diagnostics[]`
-  are both empty.
+- Set `"clean": true` only when `devmode_pass` is true, `diagnostics[]` is empty and every
+  denial is `expected`. A clean run can still list expected denials; the summary shows them
+  with their reasons so a person can check them.
 - Set `"interface_suggestion"` to the plug name from snappy-debug, or look up the denial
   in `references/denial-to-interface.md` if snappy-debug gives no suggestion.
-- Write one denial object per unique `(app, interface_suggestion)` pair — deduplicate.
+- Write one denial object per unique `(app, interface_suggestion)` pair, or per unique
+  `(app, operation or syscall)` when the suggestion is `null` — deduplicate.
 - Use `diagnostics[]` for every failure that is not a confinement denial, such as a
   missing `.snap` artifact (`missing-snap`) or a rejected `snap set` (`config-set-failed`,
   §3.6). Each entry has a machine-readable `code` and a human-readable
@@ -518,9 +540,9 @@ denials, and no diagnostic was recorded (including a failed snap option check).
 
 ### 5.2 Present summary table
 
-| App / Daemon | Denials Found | Plugs Suggested |
-|---|---|---|
-| `<app-name>` | `<denial or "None">` | `<plug(s) or "None">` |
+| App / Daemon | Denial | Disposition | Plug suggested / reason |
+|---|---|---|---|
+| `<app-name>` | `<denial or "None">` | `fix` / `expected` / `investigate` | `<plug, or the reason>` |
 
 Always report devmode pass/fail (with any ELF-crash note), store-review-only interfaces
 required, and any declared plug §3.0 couldn't connect. When `config_check` is non-null, report the snap option check: the key, the

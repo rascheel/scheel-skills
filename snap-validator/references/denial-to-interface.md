@@ -1,8 +1,28 @@
 # AppArmor Denial → Snap Interface Reference
 
 Use this table when `snappy-debug` does not provide an explicit `suggested plug:` line.
-Match the denial message against the **Denial keyword / path pattern** column and add the
-corresponding interface to the app that triggered it.
+Match the denial message against the **Denial keyword / path pattern** column to find the
+interface. Add it only when the denial is a `fix`: the app needed the access and failed
+without it. A denial the app survives is `expected` (see below), and a plug added to
+silence it grants access the app doesn't need.
+
+---
+
+## Expected denials: known to be harmless
+
+Record these as `expected` when the app's behaviour checks pass, with the check in `reason`.
+Facts are from snapd `master` (`interfaces/seccomp/template.go`,
+`interfaces/apparmor/template.go`).
+
+| Denial | Why it happens | Why no plug |
+|---|---|---|
+| seccomp `setgroups` (syscall 116 on amd64) from a daemon dropping to `_daemon_` (`initgroups()`) | snapd allows only `setgroups(0, …)`, which clears the group list | No interface allows a non-empty list. Daemons such as nginx log `initgroups(…) failed` and carry on; check the workers run as `_daemon_` |
+| AppArmor `capability dac_override` or `dac_read_search` from a root process | snapd leaves them out on purpose so file permissions apply to root too | Only super-privileged interfaces grant them. If the app does fail, fix the files' ownership or mode (in a hook or the app's config) rather than adding a plug |
+| Denials from the test container's own services (`profile="rsyslogd"`, …) | They belong to the container, not the snap | The validator's filter drops them; they aren't the snap's |
+
+A denial not on this list can still be `expected`: say in `reason` which behaviour check
+showed the app unaffected (for example "optional probe of `/proc/sys/…`; the app falls
+back and serves requests").
 
 ---
 

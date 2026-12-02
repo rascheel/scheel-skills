@@ -8,7 +8,7 @@ description: >
 license: "Apache-2.0"
 metadata:
   author: "Canonical"
-  version: "2.8.0"
+  version: "2.8.1"
   summary: "Reads snap-analysis.json and generates snapcraft.yaml, hooks, and a packaging guide, then builds the snap; renders OCI recipes when the analysis has an oci key."
   tags:
     - snap
@@ -312,7 +312,9 @@ example, build the missing `.snap` artifact) before validation is retried. This 
 `configure` hook): hooks come from the analysis, so don't add or rewrite one here — report
 snapd's error and stop.
 
-**(a) Denial → plug** (base case, all modes). For each entry in `denials[]`:
+**(a) Denial → plug** (base case, all modes). For each entry in `denials[]` whose
+`disposition` is `fix` (or absent); leave `expected` and `investigate` denials alone, since
+no plug is needed or indicated for them:
 - Add `interface_suggestion` to `apps.<app>.plugs` (idempotent — never duplicate):
   `patch_snapcraft.py --app <app> --plugs <interface_suggestion>`. When several apps need
   the same plug, repeat `--app` in one run (`--app a --app b`), so the `.bak` is the
