@@ -21,7 +21,7 @@ craft-parts `PartSpec`) against the skills found two groups that matter:
   service keys and nothing else: `install-mode`, `refresh-mode`, `restart-condition`,
   `restart-delay`, `stop-mode`, `stop-timeout`, `start-timeout`, `watchdog-timeout`,
   `success-exit-status`, `stop-command`, `reload-command`, `post-stop-command`, `timer`,
-  `before`, `after`, `sockets`, `activates-on`, `bus-name`. Enums and duration formats
+  `before`, `after`, `sockets`, `activates-on`, `bus-name` (and later `daemon-scope`). Enums and duration formats
   match snapcraft's schema. It is valid only on service apps (`daemon` set).
 - **snap-analyzer maps upstream units to those keys** with a short table, records only
   what upstream states (never invented defaults), and converts systemd durations to

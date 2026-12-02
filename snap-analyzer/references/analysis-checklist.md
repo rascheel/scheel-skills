@@ -185,6 +185,7 @@ A "web server" or "file server" that users run on a directory they choose is a c
 | `Type=dbus` + `BusName=` | `bus-name` (and `daemon: dbus`) | Also needs a `dbus` slot |
 | Off until enabled (docs say "enable with …") | `install-mode: disable` | Prefer this to a hook that stops the service |
 | Must keep running across refreshes (long jobs, active sessions) | `refresh-mode: endure` | Only with a stated reason; otherwise leave unset |
+| `systemctl --user` unit, or the service needs the user's session (desktop audio, the session bus) | `daemon-scope: user` | See `runtime-integration.md` |
 
 **Durations** use snapd's format: `<n>` followed by `ns`, `us`, `ms`, `s` or `m`, up to five
 parts, and **no hours**. systemd `90` → `90s`, `1min 30s` → `1m30s`, `1h` → `60m`,
@@ -286,6 +287,7 @@ Check source code, config files, and README for references to:
 
 - [ ] Plays audio (PulseAudio, PipeWire, ALSA)? → `audio-playback` plug
 - [ ] Records audio (microphone)? → `audio-record` plug
+- [ ] Any audio, printing, Bluetooth, NetworkManager/ModemManager, or desktop `xdg-open`/portals? → read `runtime-integration.md` for the libraries to stage and, on Ubuntu Core, which snap must provide the slot
 - [ ] Accesses webcam? → `camera` plug
 - [ ] Decodes video (hardware-accelerated)? → `opengl` plug (for VA-API/VDPAU)
 

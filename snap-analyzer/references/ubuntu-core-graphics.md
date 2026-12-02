@@ -136,7 +136,13 @@ Copy `wayland-launch/bin/wayland-launch` and `wayland-launch/bin/setup.sh` from 
   the immodules cache and indexes pixbuf loaders. Its build package is
   `libgdk-pixbuf2.0-0` on core24 and `libgdk-pixbuf-2.0-0` on core26.
 - **A `cleanup` part**, ordered `after:` everything else, that removes unused
-  `usr/share` directories in `override-prime`.
+  `usr/share` directories in `override-prime`. **Don't copy its `rm -rf … doc …` as-is:**
+  it deletes every package's `usr/share/doc/*/copyright`, which must ship. Drop `doc`
+  from the `rm` list and add, after it:
+  ```bash
+  find "$CRAFT_PRIME/usr/share/doc" -type f ! -name copyright -delete
+  find "$CRAFT_PRIME/usr/share/doc" -type d -empty -delete
+  ```
 - `compression: lzo` (faster start-up) and `platforms: amd64, armhf, arm64`.
 
 ## Toolkit differences (relative to `<base>/main`)

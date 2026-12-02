@@ -11,8 +11,9 @@ easier to render (copy it as-is) and to validate (snapcraft's enums and patterns
 are caught by the contract gate; build-mechanics syntax is documented once.
 
 **Non-Goals:**
-- Desktop keys (`desktop`, `autostart`, `common-id`, `completer`, `aliases`,
-  `daemon-scope`) and Store metadata (`icon`, `contact`, …).
+- Desktop keys (`desktop`, `autostart`, `common-id`, `completer`, `aliases`) and Store
+  metadata (`icon`, `contact`, …). (`daemon-scope` was added to `apps[].service` later,
+  in the runtime-integration change, for services that need the user's session.)
 - `passthrough`, `provenance`, `ua-services` (deprecated), `components` (not GA), and
   chisel slices (not in snapcraft's project model).
 - Changing how the validator exercises services.

@@ -8,7 +8,7 @@ description: >
 license: "Apache-2.0"
 metadata:
   author: "Canonical"
-  version: "1.0.2"
+  version: "1.1.0"
   summary: "Interactively publishes, releases, and promotes snap packages to the Snap Store with user confirmation at every step."
   tags:
     - snap
@@ -37,6 +37,8 @@ Determine the user's goal:
 
 1. **Uploading a new or updated .snap file?** → Follow §1 Upload & Release Workflow
 2. **Promoting an existing revision to a new channel?** → Follow §2 Promotion Workflow
+3. **Setting up CI to build or publish automatically?** → Read `references/ci-cd.md` and
+   write the workflow with the user; CI publishes to `edge` only
 
 ---
 
@@ -371,3 +373,6 @@ Once included, you can upload and release to this store.
 
 For detailed information about the Snap Store channel model, tracks, and API:
 → Read `references/snap-store-publishing.md`
+
+For building and publishing from CI (GitHub Actions, credentials, other architectures):
+→ Read `references/ci-cd.md`

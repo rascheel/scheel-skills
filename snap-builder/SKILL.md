@@ -9,7 +9,7 @@ description: >
 license: "Apache-2.0"
 metadata:
   author: "Canonical"
-  version: "2.2.3"
+  version: "2.2.4"
   summary: "End-to-end snap pipeline for source or OCI input: delegates analysis, packaging, validation, and iterative patching to focused sub-agents."
   tags:
     - snap
@@ -425,6 +425,11 @@ If the Phase 3.5 reproducibility loop hit its 3-iteration cap, list the remainin
    `override-build`/`override-prime` step in `snap/snapcraft.yaml`
 2. Consult `snapcraft-author`'s `references/override-steps-guide.md` for the command idiom
 3. Rebuild and re-run the validator's reproducibility check
+
+### Next Steps
+
+End by offering, in one line each: to publish with `snap-publisher`, and to add a CI
+workflow that builds the snap on every push (snap-publisher's `references/ci-cd.md`).
 
 ---
 

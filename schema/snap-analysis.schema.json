@@ -149,7 +149,8 @@
               "after": { "type": "array", "items": { "type": "string" } },
               "sockets": { "type": "object" },
               "activates-on": { "type": "array", "items": { "type": "string" } },
-              "bus-name": { "type": "string" }
+              "bus-name": { "type": "string" },
+              "daemon-scope": { "enum": ["system", "user"] }
             }
           }
         }

@@ -8,7 +8,7 @@ description: >
 license: "Apache-2.0"
 metadata:
   author: "Canonical"
-  version: "1.8.1"
+  version: "1.9.0"
   summary: "Scans a codebase and writes snap-analysis.json — a structured packaging specification consumed by snapcraft-author, including target_arch for cross-arch builds."
   tags:
     - snap
@@ -192,6 +192,21 @@ Set `grade: stable` for production-ready apps, `devel` for work-in-progress.
 Don't choose `nil` because it feels more explicit, and don't choose a plugin just because
 its build file is present. The question is whether the plugin's default build stays.
 
+**Ship the licenses of compiled-in dependencies.** Debian packages bring their own
+`usr/share/doc/*/copyright`, but Go and Rust binaries and bundled JavaScript (one minified
+bundle, no `node_modules` shipped) compile their dependencies in, so those licenses
+would be missing from the snap. Append a step to `build.override_build_extra` that writes
+them to `$CRAFT_PART_INSTALL/usr/share/doc/<snap-name>/`, and say so in `notes[]`:
+
+| Build | Step (confirm the tool's current usage before relying on it) |
+|---|---|
+| Go | `go run github.com/google/go-licenses/v2@latest save ./... --save_path="$CRAFT_PART_INSTALL/usr/share/doc/<snap-name>/third-party"` |
+| Rust | `cargo install --locked --features cli cargo-about --root "$CRAFT_PART_BUILD/.tools"`, then `PATH="$CRAFT_PART_BUILD/.tools/bin:$PATH" cargo about init` (only if `about.toml` is absent) and `… cargo about generate about.hbs > "$CRAFT_PART_INSTALL/usr/share/doc/<snap-name>/third-party-licenses.html"` |
+| Bundled JS | `npx --yes license-checker --production --csv --out "$CRAFT_PART_INSTALL/usr/share/doc/<snap-name>/third-party-licenses.csv"` (unmaintained since 2024; prefer the bundler's own license plugin if the project has one) |
+
+Skip it when the dependencies ship as separate files that carry their own licenses
+(`node_modules`, Python site-packages, Debian packages).
+
 ---
 
 ## Step 4: Map Interfaces
@@ -204,6 +219,10 @@ snaps, applies fleet configuration, reads the model or serial, schedules updates
 `references/device-agents.md` first. Prefer `snapctl` and the narrowest interface. Record
 `snapd-control` only when the app must drive the snapd API, and add a `notes[]` entry
 saying it needs a Store grant before the snap can even be installed.
+
+**Hard integrations.** For audio, printing, Bluetooth, NetworkManager/ModemManager or
+desktop integration, read `references/runtime-integration.md`: the interface alone isn't
+enough (stage the client libraries; on Ubuntu Core another snap must provide the slot).
 
 For each interface record:
 - The interface name
@@ -380,8 +399,10 @@ Before reporting, check:
 - `snap.base` and `snap.target_os` are set, each with a reason;
 - on `ubuntu-core`: confinement is `strict`, no app lists an extension other than `gpu`,
   every graphical app follows `references/ubuntu-core-graphics.md`, nothing breaks
-  `references/ubuntu-core-rules.md`, and every manual-connect interface is listed in
-  `notes[]` as needing a gadget `connections:` entry or a Store grant;
+  `references/ubuntu-core-rules.md`, every manual-connect interface is listed in
+  `notes[]` as needing a gadget `connections:` entry or a Store grant, every slot another
+  snap must provide is named in `notes[]` (`references/runtime-integration.md`), and no
+  app plugs `x11` or `desktop`;
 - if `config_options` is non-empty, `hooks` contains `configure`;
 - every snap option is read by the upstream code or by the wrapper of a justified service
   app, never invented for a plain command;
@@ -421,5 +442,6 @@ Do **not** generate `snapcraft.yaml` or any other snap artifact — that is the
 | `references/snap-interfaces-catalog.md` | Maps system resources to snap interface names, AC/MC status |
 | `references/snap-hooks-reference.md` | Reference for snap lifecycle hooks |
 | `references/ubuntu-core-rules.md` | What a snap must not do on Ubuntu Core, and what to do instead (read only for `ubuntu-core`; shared copy with snapcraft-author) |
+| `references/runtime-integration.md` | Audio, printing, Bluetooth, networking, desktop: libraries to stage and who provides the slot on Ubuntu Core |
 | `references/device-agents.md` | Snaps that manage other snaps or the device: snapctl first, `snapd-control` and its Store grant, narrower interfaces |
 | `references/ubuntu-core-graphics.md` | Graphical apps on Ubuntu Core: the iot-example-graphical-snap pattern per base and toolkit (shared copy with snapcraft-author) |
