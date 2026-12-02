@@ -8,7 +8,7 @@ description: >
 license: "Apache-2.0"
 metadata:
   author: "Canonical"
-  version: "1.6.2"
+  version: "1.6.3"
   summary: "Runs a snap in LXD: reports denials, devmode, store-review interfaces, and arch-aware test env; OCI reproducibility — never patches yaml."
   tags:
     - snap
@@ -172,7 +172,8 @@ snap install --dangerous --devmode /root/<snap-file>.snap
 snap start <snap-name>.<app> 2>/dev/null || true
 snap logs -f <snap-name>.<app> &   # watch briefly
 # For CLI apps (always bounded, so a GUI app waiting for a display can't hang the run):
-out=$(timeout 20 snap run <snap-name>.<app> --help 2>&1); rc=$?   # the app's own exit status
+# <args>: a harmless upstream usage from notes[] (--help only if the app supports it)
+out=$(timeout 20 snap run <snap-name>.<app> <args> 2>&1); rc=$?   # the app's own exit status
 printf '%s\n' "$out" | head -20; echo "exit: $rc"   # 124 = timed out
 ```
 
@@ -233,12 +234,22 @@ confinement: add a `diagnostics[]` entry (`confinement-not-enforced`) and stop.
 
 Process each app in turn. Maintain a running denial log throughout.
 
+**Exercise each app the way upstream uses it.** Confinement only denies what the app
+actually does, so a bare run can miss a whole code path. Take the usage the analysis
+records in `notes[]` (README examples, subcommands such as `serve`), run each of those
+forms, and make each daemon do real work: send a request to its port or socket (for
+example `curl -s localhost:<port>/` in the container) rather than just letting it idle.
+Report which forms you ran.
+
 ### 3.1 CLI apps
 
 Denials are read from the **host's** kernel log: the container's journal never gets
 them. Each line names the container (`lxd-snap-test-env_`) and the snap's profile
 (`profile="snap.…"` for AppArmor, `…:snap.…` in seccomp's `subj=`); the filter keeps only
-those, dropping the container's own system denials. Note the host time before each app runs.
+those, dropping the container's own system denials and `snap-update-ns` lines (look at
+those only when a layout fails). Always use `--since "$T"`: the filter matches by container
+name, and the host log still holds denials from earlier containers of the same name.
+Note the host time before each app runs.
 
 ```bash
 T=$(date '+%Y-%m-%d %H:%M:%S')    # host time
@@ -273,6 +284,7 @@ T=$(date '+%Y-%m-%d %H:%M:%S')    # host time
 lxc exec snap-test-env -- snap restart <snap-name>.<app-name>
 sleep 30   # let the service run
 lxc exec snap-test-env -- journalctl -u snap.<snap-name>.<app-name> --since "-1min" --no-pager | tail -50
+lxc exec snap-test-env -- curl -s -m 5 localhost:<port>/ >/dev/null   # make it do real work
 # Then collect denials and suggestions exactly as in §3.1, using the same host $T
 ```
 
@@ -505,7 +517,7 @@ and daemons stayed active, or why the check did not run. In OCI mode, also repor
 ### 5.3 Cleanup — always execute
 
 ```bash
-lxc delete --force snap-test-env
+lxc delete --force snap-test-env    # local:snap-test-env when the default remote isn't local
 ```
 
 > ⚠️ Run this even if earlier steps failed.

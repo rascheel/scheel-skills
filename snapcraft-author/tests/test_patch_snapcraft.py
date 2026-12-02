@@ -103,3 +103,46 @@ class LayoutRuleTests(unittest.TestCase):
         kept = patch_snapcraft.filter_valid_layouts([("/etc/myapp", "$SNAP_DATA/etc/myapp")], manifest)
         patch_snapcraft.patch(manifest, None, [], kept)
         self.assertEqual(manifest["layout"], {"/etc/myapp": {"bind": "$SNAP_DATA/etc/myapp"}})
+
+
+class CommandLineTests(unittest.TestCase):
+    MANIFEST = """name: myapp
+base: core26
+apps:
+  myapp:
+    command: bin/myapp
+    plugs:
+      - network-bind
+
+  daemon:
+    command: bin/myapp serve
+    daemon: simple
+    plugs:
+      - network-bind
+parts:
+  myapp:
+    plugin: go
+    source: .
+"""
+
+    def run_script(self, *args):
+        import subprocess, sys, tempfile
+        d = Path(tempfile.mkdtemp())
+        (d / "snapcraft.yaml").write_text(self.MANIFEST)
+        r = subprocess.run([sys.executable, str(SCRIPT), "--snapcraft", str(d / "snapcraft.yaml"), *args],
+                           capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return d
+
+    def test_repeated_app_patches_every_app_with_one_backup(self):
+        d = self.run_script("--app", "myapp", "--app", "daemon", "--plugs", "hardware-observe")
+        out = (d / "snapcraft.yaml").read_text()
+        self.assertEqual(out.count("- hardware-observe"), 2)
+        self.assertEqual((d / "snapcraft.yaml.bak").read_text(), self.MANIFEST)
+
+    def test_list_indentation_is_kept(self):
+        d = self.run_script("--app", "myapp", "--plugs", "hardware-observe")
+        out = (d / "snapcraft.yaml").read_text()
+        self.assertIn("    plugs:\n      - network-bind\n      - hardware-observe\n", out)
+        self.assertIn("    plugs:\n      - network-bind\n", out.split("  daemon:\n")[1])
+        self.assertIn("      - hardware-observe\n\n  daemon:\n", out)   # blank line kept after the list

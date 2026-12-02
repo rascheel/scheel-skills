@@ -20,7 +20,7 @@ Usage:
 
 Options:
     --snapcraft PATH       Path to snapcraft.yaml (auto-detected if omitted)
-    --app NAME             App to add plugs to (uses first app found if omitted)
+    --app NAME             App to add plugs to; repeat for several apps (first app if omitted)
     --plugs NAME ...       One or more snap interface names to add as plugs
     --layout PATH BIND     Add a layout entry binding PATH to BIND (repeatable)
     --part NAME            Part name to add override steps to (required with --override-*)
@@ -75,6 +75,8 @@ try:
     def _load_yaml(text: str):
         ry = _RYAML()
         ry.preserve_quotes = True
+        # snapcraft's usual style: "plugs:" then "  - name" (keeps diffs minimal)
+        ry.indent(mapping=2, sequence=4, offset=2)
         return ry.load(text), ry
 
     def _dump_yaml(data, stream, backend) -> None:
@@ -307,6 +309,18 @@ def ensure_dict(obj, key: str) -> dict:
 # Core patch logic
 # ---------------------------------------------------------------------------
 
+def _append_keeping_trailing_comment(seq: list, item) -> None:
+    """Append *item*; with ruamel, move a trailing comment or blank line off the old last item.
+
+    ruamel attaches the blank line that follows a list to its last item, so a plain append
+    would put the new item after that blank line.
+    """
+    seq.append(item)
+    ca = getattr(seq, "ca", None)
+    if ca is not None and len(seq) >= 2 and (len(seq) - 2) in ca.items:
+        ca.items[len(seq) - 1] = ca.items.pop(len(seq) - 2)
+
+
 def patch(data: dict, app_name: str | None, plugs: list[str], layouts: list[tuple[str, str]]) -> tuple[list[str], list[str]]:
     """
     Mutate *data* in-place, adding plugs and layout entries.
@@ -340,7 +354,7 @@ def patch(data: dict, app_name: str | None, plugs: list[str], layouts: list[tupl
         current_plugs = ensure_list(app, "plugs")
         for plug in plugs:
             if plug not in current_plugs:
-                current_plugs.append(plug)
+                _append_keeping_trailing_comment(current_plugs, plug)
                 added_plugs.append(plug)
 
     # --- Add layouts ---
@@ -451,7 +465,8 @@ def parse_args() -> argparse.Namespace:
         epilog=__doc__,
     )
     p.add_argument("--snapcraft", metavar="PATH", help="Path to snapcraft.yaml (auto-detected if omitted)")
-    p.add_argument("--app", metavar="NAME", help="App name to add plugs to (uses first app if omitted)")
+    p.add_argument("--app", metavar="NAME", action="append",
+                   help="App to add plugs to; repeat for several apps (uses first app if omitted)")
     p.add_argument("--plugs", nargs="+", metavar="NAME", default=[], help="Snap interface names to add as plugs")
     p.add_argument(
         "--layout",
@@ -532,7 +547,12 @@ def main() -> None:
     if args.layouts:
         args.layouts = filter_valid_layouts(args.layouts, data)
 
-    added_plugs, added_layouts = patch(data, args.app, args.plugs, args.layouts)
+    added_plugs, added_layouts = [], []
+    for i, app_name in enumerate(args.app or [None]):
+        # Layouts are top-level: apply them with the first app only.
+        a_plugs, a_layouts = patch(data, app_name, args.plugs, args.layouts if i == 0 else [])
+        added_plugs += [p for p in a_plugs if p not in added_plugs]
+        added_layouts += a_layouts
     added_build_cmds, added_prime_cmds = patch_override_steps(
         data, args.part, args.override_build, args.override_prime
     ) if has_override else ([], [])

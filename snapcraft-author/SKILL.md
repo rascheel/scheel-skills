@@ -8,7 +8,7 @@ description: >
 license: "Apache-2.0"
 metadata:
   author: "Canonical"
-  version: "2.7.4"
+  version: "2.7.5"
   summary: "Reads snap-analysis.json and generates snapcraft.yaml, hooks, and a packaging guide, then builds the snap; renders OCI recipes when the analysis has an oci key."
   tags:
     - snap
@@ -309,7 +309,9 @@ snapd's error and stop.
 
 **(a) Denial → plug** (base case, all modes). For each entry in `denials[]`:
 - Add `interface_suggestion` to `apps.<app>.plugs` (idempotent — never duplicate):
-  `patch_snapcraft.py --app <app> --plugs <interface_suggestion>`.
+  `patch_snapcraft.py --app <app> --plugs <interface_suggestion>`. When several apps need
+  the same plug, repeat `--app` in one run (`--app a --app b`), so the `.bak` is the
+  pre-patch file.
 
 **(b) Denial → layout** (when the denial is a hardcoded path, not a capability). Add a
 `layout:` entry binding the path into `$SNAP`/`$SNAP_COMMON`, validated against
@@ -338,7 +340,8 @@ After patching, proceed directly to **Step 3** to rebuild.
 `scripts/patch_snapcraft.py` is snapcraft-author's **only** tool for mutating
 supported incremental `apps`, `layout`, and `parts` entries in Step 2b. It is idempotent
 (skips plugs/layouts/override-commands already present), `--dry-run`-capable, and writes
-a `snapcraft.yaml.bak` before saving. It does not render initial manifests or named
+a `snapcraft.yaml.bak` before saving. Review it with `diff`, then delete it: it sits in
+`snap/` and shouldn't be committed. It does not render initial manifests or named
 top-level structures such as `platforms`, `hooks`, `slots`, `plugs`, and
 `system-usernames`. Always dry-run first, then apply:
 
