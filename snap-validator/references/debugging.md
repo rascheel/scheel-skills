@@ -2,13 +2,15 @@
 
 Read this when an app fails and `snappy-debug` shows no denial for it, or when it fails
 before the app even starts. Run each command where the snap is installed (inside the test
-container: prefix it with `lxc exec snap-test-env --`). Commands and flags are from snapd
+container: prefix it with `lxc exec snap-test-env --`), except the kernel log: a
+container's denials are logged only in the **LXD host's** kernel log (`journalctl -k` on
+the host), never in the container's journal. Commands and flags are from snapd
 `master` (`cmd/snapd/cli/cmd_run.go`, `osutil/strace`, `cmd/libsnap-confine-private`).
 
 | Symptom | Tool | What to look for |
 |---|---|---|
-| You want every would-be denial at once | Install with `--devmode`, run the app, then `journalctl --since "$T" \| grep -E 'apparmor="ALLOWED"\|type=1326'` | Devmode logs each violation instead of blocking it, so one run lists them all |
-| Fails with no denial: "file not found", a silent `EACCES`, a wrong path, a hang | `snap run --strace <snap>.<app>`; narrow it with `--strace="-f -e trace=%file"` | Failing calls (`ENOENT`, `EACCES`, `EPERM`) and the path each one used. Confinement stays on. Needs `sudo` and the `strace-static` snap (`snap install strace-static`) or a host `strace` |
+| You want every would-be denial at once | Install with `--devmode`, run the app, then on the host `journalctl -k --since "$T" \| grep -E 'apparmor="ALLOWED"\|type=1326'` | Devmode logs each violation instead of blocking it, so one run lists them all |
+| Fails with no denial: "file not found", a silent `EACCES`, a wrong path, a hang | `snap run --strace <snap>.<app>`; narrow it with `--strace="-f -e trace=%file"` | Failing calls (`ENOENT`, `EACCES`, `EPERM`) and the path each one used. Confinement stays on. Needs `sudo` and the `strace-static` snap (`snap install strace-static`) or a host `strace`. Inside an LXD container it fails with "execv failed: Permission denied" (seen in unprivileged and privileged containers), so use a VM or a real host |
 | Fails before the app starts (sandbox setup, mounts, layouts) | `snap run --debug-log <snap>.<app>` | Sets `SNAPD_DEBUG=1`, which also turns on snap-confine's debug output |
 | Slow start, or a hang in a wrapper or `command-chain` | `snap run --trace-exec <snap>.<app>` | Each exec in the launch chain, with timings |
 | Wrong environment, or you want to try commands by hand | `snap run --shell <snap>.<app>` | `env`, `$PATH`, `$LD_LIBRARY_PATH`; run the binary yourself |

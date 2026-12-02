@@ -132,7 +132,10 @@ Can QEMU/binfmt run a target-architecture LXD container?
 ### Option 1: Local LXD Container with security.nesting=true
 
 Use when the local host architecture matches the snap architecture. This is fully
-isolated from the host. snapd, AppArmor, and seccomp all work inside the container.
+isolated from the host. snapd, AppArmor, and seccomp all work inside the container, but
+their denials are logged only in the **host's** kernel log (`journalctl -k` on the host,
+lines naming `lxd-<container>_`), not in the container's journal. Pipe those lines to
+`snappy-debug` in the container for suggestions (see the SKILL's §3.1).
 
 **Setup (one-time):**
 ```bash
@@ -163,7 +166,7 @@ lxc exec snap-test -- bash -c "cd /home/ubuntu/project && snap try prime/"
 **Pros:**
 - Container `/etc/hosts` is isolated from the host — install hooks are safe to exercise
 - snapd interface connections work normally
-- `snappy-debug` works inside the container
+- `snappy-debug` works inside the container when you feed it the host's kernel-log lines
 
 ---
 

@@ -8,7 +8,7 @@ description: >
 license: "Apache-2.0"
 metadata:
   author: "Canonical"
-  version: "1.6.0"
+  version: "1.6.1"
   summary: "Runs a snap in LXD: reports denials, devmode, store-review interfaces, and arch-aware test env; OCI reproducibility — never patches yaml."
   tags:
     - snap
@@ -110,6 +110,23 @@ mode, or a general-path `target_arch`) and matches the host, use native LXD and 
 architecture at all — the common general-path case, no `oci` block and no `target_arch`
 field — this phase has nothing to act on; leave `test_environment_used` `null`.
 
+**Use the local LXD server.** Denials of a snap inside a container are logged only in the
+**LXD host's** kernel log, never in the container's journal (§3.1), so the container must
+run on the machine you can read that log on. If `lxc remote get-default` isn't `local`,
+write `local:snap-test-env` wherever this skill says `snap-test-env`. Before launching,
+check that the host's kernel log is readable (membership in `adm` or `systemd-journal`):
+
+```bash
+[ -n "$(journalctl -k -n 1 -q --no-pager 2>/dev/null)" ] || echo "kernel log unreadable"
+```
+
+If it isn't, add a `denial-log-unreadable` diagnostic and stop: a scan that can't see
+denials would report a blocked snap as clean.
+
+**Check the default profile** (`lxc profile show default`): it must give the container a
+network device and must not mount host directories. Otherwise launch with
+`--no-profiles -s <storage-pool> -n <bridge>` (for example `-s default -n lxdbr0`).
+
 ```bash
 # Native LXD (arch matches host) — the default
 lxc launch ubuntu:24.04 snap-test-env \
@@ -119,15 +136,14 @@ lxc launch ubuntu:24.04 snap-test-env \
 # Wait for initialisation
 lxc exec snap-test-env -- cloud-init status --wait
 
-# Install required tools (snappy-debug is a snap, not a Debian package)
-lxc exec snap-test-env -- apt-get install -y squashfuse
+# Install snappy-debug (a snap, not a Debian package)
 lxc exec snap-test-env -- snap install snappy-debug
 
 # Transfer the snap
-lxc file push <snap-file>.snap snap-test-env/tmp/<snap-file>.snap
+lxc file push <snap-file>.snap snap-test-env/root/<snap-file>.snap
 
 # Install the snap (unsigned/local)
-lxc exec snap-test-env -- snap install --dangerous /tmp/<snap-file>.snap
+lxc exec snap-test-env -- snap install --dangerous /root/<snap-file>.snap
 ```
 
 ---
@@ -146,7 +162,7 @@ startup in `--devmode` first, for every run:
 ```bash
 # Inside the selected test environment
 snap remove --purge <snap-name> 2>/dev/null || true
-snap install --dangerous --devmode /tmp/<snap-file>.snap
+snap install --dangerous --devmode /root/<snap-file>.snap
 # For daemons:
 snap start <snap-name>.<app> 2>/dev/null || true
 snap logs -f <snap-name>.<app> &   # watch briefly
@@ -193,14 +209,14 @@ nothing to add, and the loop never converges.
 
 ```bash
 lxc exec snap-test-env -- snap remove --purge <snap-name>
-lxc exec snap-test-env -- snap install --dangerous /tmp/<snap-file>.snap
+lxc exec snap-test-env -- snap install --dangerous /root/<snap-file>.snap
 lxc exec snap-test-env -- snap debug confinement     # must print "strict"
 # Connect each unconnected plug (Slot column "-") to the system slot
 lxc exec snap-test-env -- snap connections <snap-name> |
   awk 'NR > 1 && $3 == "-" { print $2 }' |
   while read -r plug; do
-    lxc exec snap-test-env -- snap connect "$plug" || echo "not connected: $plug"
-  done
+    lxc exec snap-test-env -- snap connect "$plug" </dev/null || echo "not connected: $plug"
+  done   # </dev/null: otherwise lxc exec reads the rest of the plug list
 ```
 
 A plug that can't connect (no matching slot in the container: a content plug without its
@@ -213,30 +229,42 @@ Process each app in turn. Maintain a running denial log throughout.
 
 ### 3.1 CLI apps
 
-`snappy-debug` reads the journal and only reports violations newer than its input, so
-note the time before running each app and read the journal from then on.
+Denials are read from the **host's** kernel log: the container's journal never gets
+them. Each line names the container (`lxd-snap-test-env_`) and the snap's profile
+(`profile="snap.…"` for AppArmor, `…:snap.…` in seccomp's `subj=`); the filter keeps only
+those, dropping the container's own system denials. Note the host time before each app runs.
 
 ```bash
-T=$(lxc exec snap-test-env -- date '+%Y-%m-%d %H:%M:%S')
+T=$(date '+%Y-%m-%d %H:%M:%S')    # host time
 
 # Run the app (bounded; an Ubuntu Core graphical app waits for Wayland — see Step 2.5)
 lxc exec snap-test-env -- timeout 20 <snap-name>.<app-name>
+sleep 2
 
 # Raw denials: AppArmor (apparmor="DENIED") and seccomp (audit type=1326)
-lxc exec snap-test-env -- journalctl --since "$T" --no-pager |
-  grep -E 'apparmor="DENIED"|type=1326'
-# Suggested plugs for the same lines
-lxc exec snap-test-env -- sh -c "journalctl --since '$T' --no-pager -o short | timeout 30 snappy-debug"
+DENIALS=$(journalctl -k --since "$T" --no-pager -o short |
+  grep -E 'apparmor="DENIED"|type=1326' | grep 'lxd-snap-test-env_' |
+  grep -E 'profile="snap\.|:snap\.')
+printf '%s\n' "$DENIALS"
+# Suggested plugs: feed the same lines to snappy-debug in the container
+printf '%s\n' "$DENIALS" | lxc exec snap-test-env -- timeout 30 snappy-debug
 ```
+
+**The kernel rate-limits these messages** (about 10 per 5 s without auditd), and the
+container's own services produce denials too, so a run can lose some. The kernel says so
+later, in a `kauditd_printk_skb: N callbacks suppressed` line. Wait at least 10 s between
+runs. If that line appears after `$T`, or an app's run comes back empty while the app
+reported a permission error, run it again and merge the results. Never treat a run with
+suppressed messages as clean.
 
 ### 3.2 Daemons
 
 ```bash
-T=$(lxc exec snap-test-env -- date '+%Y-%m-%d %H:%M:%S')
+T=$(date '+%Y-%m-%d %H:%M:%S')    # host time
 lxc exec snap-test-env -- snap start <snap-name>.<app-name>
 sleep 30   # let the service run
-lxc exec snap-test-env -- journalctl -u snap.<snap-name>.<app-name> --since "$T" --no-pager | tail -50
-# Then collect denials and suggestions exactly as in §3.1, using the same $T
+lxc exec snap-test-env -- journalctl -u snap.<snap-name>.<app-name> --since "-1min" --no-pager | tail -50
+# Then collect denials and suggestions exactly as in §3.1, using the same host $T
 ```
 
 ### 3.3 Record each denial
