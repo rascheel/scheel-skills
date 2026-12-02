@@ -84,7 +84,7 @@ When two or more snaps must share a writable directory, the skill SHALL record p
 - **THEN** `oci.content_interfaces` is empty
 
 ### Requirement: OCI analysis shape
-The analysis SHALL have `schema_version: "1.4"`, `snap.base` equal to the `docker-to-snap` scaffold's `base:` with `snap.base_reason` naming the scaffold, `snap.target_os` taken from snap-builder (or `ubuntu` when none is passed) with its reason, `snap.confinement: strict`, and `build.plugin: dump` with a local `rootfs/` source. Snap options SHALL go only in `oci.config_options[]`. `oci.reproducibility_baseline` MUST always hold the tarball path and exact extraction command. Classic confinement MUST NOT be chosen unless the user insists, and then only via `snap-analyzer`'s classic warning flow. When `snap.target_os` is `ubuntu-core`, no app SHALL list an extension other than `gpu`.
+The analysis SHALL have `schema_version: "1.5"`, `snap.base` equal to the `docker-to-snap` scaffold's `base:` with `snap.base_reason` naming the scaffold, `snap.target_os` taken from snap-builder (or `ubuntu` when none is passed) with its reason, `snap.confinement: strict`, and `build.plugin: dump` with a local `rootfs/` source and a `build.plugin_reason` naming the extracted rootfs. Snap options SHALL go only in `oci.config_options[]`. `oci.reproducibility_baseline` MUST always hold the tarball path and exact extraction command. Classic confinement MUST NOT be chosen unless the user insists, and then only via `snap-analyzer`'s classic warning flow. When `snap.target_os` is `ubuntu-core`, no app SHALL list an extension other than `gpu`.
 
 #### Scenario: Scaffold uses core26
 - **WHEN** the `docker-to-snap` scaffold declares `base: core26`
@@ -96,7 +96,7 @@ The analysis SHALL have `schema_version: "1.4"`, `snap.base` equal to the `docke
 
 #### Scenario: Current schema version
 - **WHEN** the analysis is written
-- **THEN** its `schema_version` is `"1.4"` and it has no top-level `config_options`
+- **THEN** its `schema_version` is `"1.5"`, it has no top-level `config_options`, and `build.plugin_reason` is set
 
 #### Scenario: Image for an Ubuntu Core device
 - **WHEN** snap-builder passes target OS `ubuntu-core`

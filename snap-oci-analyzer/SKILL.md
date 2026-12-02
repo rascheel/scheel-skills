@@ -17,8 +17,8 @@ description: >
 license: "Apache-2.0"
 metadata:
   author: "Canonical"
-  version: "1.1.0"
-  summary: "Analyzes OCI/Docker container input and writes snap-analysis.json (schema 1.4, with an oci block) — the packaging spec consumed by snapcraft-author."
+  version: "1.1.1"
+  summary: "Analyzes OCI/Docker container input and writes snap-analysis.json (schema 1.5, with an oci block) — the packaging spec consumed by snapcraft-author."
   tags:
     - snap
     - snapcraft
@@ -461,7 +461,7 @@ snapcraft-author from these facts.
 
 Write to `$ANALYSIS_FILE` (`/tmp/snap-analysis-$(basename "$PWD").json`), **not** the
 project root. Reuse the existing schema fields exactly as `snap-analyzer` does, and add
-the optional top-level `oci` block. Set `schema_version` to `"1.4"`, the current
+the optional top-level `oci` block. Set `schema_version` to `"1.5"`, the current
 analysis version. Record snap options only in `oci.config_options[]`; never write the
 top-level `config_options[]`, which is for source builds.
 
@@ -477,7 +477,8 @@ top-level `config_options[]`, which is for source builds.
 - `snap.confinement = "strict"` (classic must never be used for OCI — if the
   user insists, follow `snap-analyzer`'s classic caveat flow).
 - `build.plugin = "dump"`, `build.plugin_config = {"source": "<rootfs_path>",
-  "source-type": "local"}` — no new build field needed.
+  "source-type": "local"}`, `build.plugin_reason = "dump: packages the rootfs extracted by
+  docker-to-snap"`.
 - `apps[].command` → the `docker-to-snap`-generated wrapper (e.g. `bin/library_wrapper.sh`
   or a `usr/bin/` path per Phase 1c).
 - `apps[].daemon` → `null` for run-to-completion apps, `"simple"`/`"forking"` for daemons,

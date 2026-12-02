@@ -13,7 +13,8 @@ The living definition of the two JSON files the `snap-builder` sub-agents exchan
   when the app reads the option itself with `snapctl get`, a `boolean` type, and
   `restart_required`). OCI analyses keep recording options only in `oci.config_options`. Schema **1.4** = schema
   1.3 **plus** the optional `snap.base_reason`, `snap.target_os` (`ubuntu` or
-  `ubuntu-core`; absent means `ubuntu`), `snap.target_os_reason` and `apps[].extensions`.
+  `ubuntu-core`; absent means `ubuntu`), `snap.target_os_reason` and `apps[].extensions`. Schema **1.5** = schema 1.4 **plus** the
+  optional `build.plugin_reason`: the plugin chosen and the fact that decided it.
 - `snap-validation-results.schema.json` — written by `snap-validator`, read by
   `snapcraft-author` (patch mode) and `snap-builder`. Schema **1.1** = schema 1.0 **plus**
   the optional fields `diagnostics`, `oci_mode`, `devmode_pass`, `devmode_notes`,
@@ -29,7 +30,7 @@ The living definition of the two JSON files the `snap-builder` sub-agents exchan
   `config-set-failed`); any diagnostic makes `clean` false.
 
 Every bump is **additive**: an older producer/consumer still interoperates. Producers always
-write the current version (`1.4` for the analysis, `1.2` for results), whichever optional
+write the current version (`1.5` for the analysis, `1.2` for results), whichever optional
 fields they populate; consumers accept every version.
 
 ## Snap options require a `configure` hook

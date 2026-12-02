@@ -16,7 +16,7 @@ description: >
 license: "Apache-2.0"
 metadata:
   author: "Canonical"
-  version: "2.3.0"
+  version: "2.4.0"
   summary: "Reads snap-analysis.json and generates snapcraft.yaml, hooks, and a packaging guide, then builds the snap; renders OCI recipes when the analysis has an oci key."
   tags:
     - snap
@@ -77,13 +77,14 @@ do not re-inspect the source code. The fields are:
 
 | Field | Meaning |
 |---|---|
-| `schema_version` | `"1.0"`, `"1.1"` (may carry an `oci` block), `"1.2"` (may carry a top-level `target_arch`), `"1.3"` (may carry a top-level `config_options`), or `"1.4"` (may carry `snap.base_reason`, `snap.target_os`, `snap.target_os_reason` and `apps[].extensions`) |
+| `schema_version` | `"1.0"`, `"1.1"` (may carry an `oci` block), `"1.2"` (may carry a top-level `target_arch`), `"1.3"` (may carry a top-level `config_options`), or `"1.4"` (may carry `snap.base_reason`, `snap.target_os`, `snap.target_os_reason` and `apps[].extensions`), or `"1.5"` (may carry `build.plugin_reason`) |
 | `project.*` | Snap name, version, summary, description, license, grade |
 | `snap.base` | The base to render, as-is. Source analyses choose it (existing manifest → project evidence → `core26`); in OCI mode it mirrors the scaffold's own `base:` (currently `core26`), which is preserved — if the two ever differ, the scaffold wins |
 | `snap.base_reason` | Why that base: surface it in the report and SNAP_PACKAGING.md |
 | `snap.target_os` | `ubuntu` or `ubuntu-core` (absent means `ubuntu`). On `ubuntu-core`, graphical apps follow `references/ubuntu-core-graphics.md` |
 | `snap.confinement` | `strict` or `classic` |
-| `build.plugin` | Snapcraft plugin to use (`dump` for OCI, with a local `rootfs/` source) |
+| `build.plugin` | Snapcraft plugin to use (`dump` for OCI, with a local `rootfs/` source). Render it exactly; never switch it |
+| `build.plugin_reason` | Why that plugin: surface it in the report |
 | `build.plugin_config` | Plugin-specific keys to merge into the `parts` entry |
 | `build.build_packages` / `build.stage_packages` | Dependency lists |
 | `build.override_build_extra` | Extra shell commands to append after `craftctl default` (null if none) |
@@ -358,7 +359,14 @@ layouts, and override-command additions always go through the script.
 
 ### Step 3: Build and Verify
 
-Run `snapcraft pack` from the project root and iterate until the build succeeds, up to **3 attempts**. Always set `SNAPCRAFT_BUILD_INFO=1` so build provenance metadata is embedded in the snap.
+Run `snapcraft pack` from the project root and iterate until the build succeeds, up to **3 attempts**.
+
+**Never change the plugin while fixing a build.** If the build fails because the plugin's
+default build step can't work for this project (it needs a toolchain, flags or layout the
+plugin can't provide), don't rewrite the part as `nil`. Stop and report that the analysis
+should move the part to `nil`, quoting the failing step. The analyzer owns that decision
+and records its reason. Fixes that keep the plugin (a missing build package, a
+`plugin_config` key, a step after `craftctl default`) are fine. Always set `SNAPCRAFT_BUILD_INFO=1` so build provenance metadata is embedded in the snap.
 
 ```bash
 cd <project-root>
@@ -404,7 +412,7 @@ isn't explicitly reset; a selective clean is faster and avoids that trap.
 After the build succeeds, summarize in the chat:
 - Files created and their locations
 - Base and target OS, with the analysis's reasons
-- Plugin choice and confinement level (sourced from `snap-analysis.json`)
+- Plugin choice with `build.plugin_reason`, and confinement level (sourced from `snap-analysis.json`)
 - Extensions used, or none
 - Interfaces that require manual `snap connect`
 - Snap options and their `snap set` keys, if any

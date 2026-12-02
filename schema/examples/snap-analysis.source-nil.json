@@ -1,0 +1,37 @@
+{
+  "schema_version": "1.5",
+  "target_arch": null,
+  "project": {
+    "name": "fetchd",
+    "version": "0.9.2",
+    "summary": "Example Go tool built with a pinned toolchain",
+    "description": "Source case where the plugin's build step would be replaced: nil with the full build in override_build_extra.",
+    "license": "Apache-2.0",
+    "grade": "stable"
+  },
+  "snap": {
+    "base": "core24",
+    "confinement": "strict",
+    "classic_reason": null,
+    "base_reason": "CI runs on ubuntu-24.04",
+    "target_os": "ubuntu",
+    "target_os_reason": "default: no Ubuntu Core signal in the repository"
+  },
+  "build": {
+    "plugin": "nil",
+    "plugin_reason": "nil: the Makefile downloads a pinned Go toolchain and passes -trimpath and custom ldflags; the go plugin's build step would be replaced",
+    "plugin_config": {},
+    "build_packages": ["make", "curl"],
+    "stage_packages": [],
+    "override_build_extra": "make toolchain\nmake build\ninstall -Dm755 out/fetchd \"$CRAFT_PART_INSTALL/bin/fetchd\""
+  },
+  "apps": [
+    { "name": "fetchd", "command": "bin/fetchd", "daemon": null, "plugs": ["network"], "environment": {} }
+  ],
+  "hooks": [],
+  "layouts": {},
+  "interfaces": [
+    { "name": "network", "apps": ["fetchd"], "auto_connected": true, "reason": "Downloads files over HTTP." }
+  ],
+  "notes": ["Upstream usage is `fetchd <url> [-o file]` in the foreground: command app."]
+}

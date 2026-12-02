@@ -15,7 +15,7 @@ description: >
 license: "Apache-2.0"
 metadata:
   author: "Canonical"
-  version: "2.2.0"
+  version: "2.2.1"
   summary: "End-to-end snap pipeline for source or OCI input: delegates analysis, packaging, validation, and iterative patching to focused sub-agents."
   tags:
     - snap
@@ -39,7 +39,7 @@ when its phase is done. This skill manages control flow and the patch loop.
 The sub-agents communicate exclusively through these files. `snap-analysis.json` is a
 transient hand-off artifact and lives under `/tmp` (project-scoped:
 `/tmp/snap-analysis-$(basename "$PWD").json`); the rest live in the project root.
-`snap-analysis.json` is at schema **`1.4`**; `snap-validation-results.json` is at schema
+`snap-analysis.json` is at schema **`1.5`**; `snap-validation-results.json` is at schema
 **`1.2`** — both additive over their prior versions (new optional fields only), so an older
 producer/consumer still interoperates. Producers always write the current version.
 
@@ -360,7 +360,7 @@ Present a consolidated summary to the user.
 | Base | `<snap.base>` (`<snap.base_reason>`) |
 | Target OS | `ubuntu` / `ubuntu-core` (`<snap.target_os_reason>`) |
 | Confinement | `<snap.confinement>` |
-| Plugin | `<build.plugin>` |
+| Plugin | `<build.plugin>` (`<build.plugin_reason>`) |
 | Target architecture | `<oci.target_arch>` (OCI), `<target_arch>` (source, if non-host), or `—` (host arch) |
 | Denial-patch iterations | `<N>` |
 | Devmode | ✅ pass / ⚠️ failed after 3 build-fix attempts |

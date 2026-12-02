@@ -1,5 +1,5 @@
 {
-  "schema_version": "1.4",
+  "schema_version": "1.5",
   "target_arch": null,
   "project": {
     "name": "simple-server",
@@ -17,6 +17,7 @@
   },
   "build": {
     "plugin": "dump",
+    "plugin_reason": "dump: the server is a shell script with no build step",
     "plugin_config": { "source": "." },
     "build_packages": [],
     "stage_packages": ["busybox"],

@@ -2,7 +2,7 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "https://canonical.com/snap-builder/snap-analysis.schema.json",
   "title": "snap-analysis.json",
-  "description": "Hand-off contract written by snap-analyzer (source) or snap-oci-analyzer (OCI) and consumed by snapcraft-author. Schema 1.1 is additive over 1.0: the only new element is the optional top-level 'oci' block. Schema 1.2 is additive over 1.1: adds the optional top-level 'target_arch' field for cross-architecture source builds (OCI analyses keep using 'oci.target_arch' instead). Schema 1.3 is additive over 1.2: adds the optional top-level 'config_options' array for snap options in source builds (OCI analyses keep using 'oci.config_options' instead). Any analysis that records a snap option, top-level or under 'oci', must list 'configure' in 'hooks', because snapd rejects 'snap set' on a snap without a configure hook. Schema 1.4 is additive over 1.3: adds the optional 'snap.base_reason', 'snap.target_os' and 'snap.target_os_reason' fields and the optional 'apps[].extensions' array. An analysis whose 'snap.target_os' is 'ubuntu-core' must use strict confinement, and its apps may list no extension other than 'gpu'; an analysis without 'snap.target_os' is treated as 'ubuntu'. Producers always write the current version.",
+  "description": "Hand-off contract written by snap-analyzer (source) or snap-oci-analyzer (OCI) and consumed by snapcraft-author. Schema 1.1 is additive over 1.0: the only new element is the optional top-level 'oci' block. Schema 1.2 is additive over 1.1: adds the optional top-level 'target_arch' field for cross-architecture source builds (OCI analyses keep using 'oci.target_arch' instead). Schema 1.3 is additive over 1.2: adds the optional top-level 'config_options' array for snap options in source builds (OCI analyses keep using 'oci.config_options' instead). Any analysis that records a snap option, top-level or under 'oci', must list 'configure' in 'hooks', because snapd rejects 'snap set' on a snap without a configure hook. Schema 1.4 is additive over 1.3: adds the optional 'snap.base_reason', 'snap.target_os' and 'snap.target_os_reason' fields and the optional 'apps[].extensions' array. An analysis whose 'snap.target_os' is 'ubuntu-core' must use strict confinement, and its apps may list no extension other than 'gpu'; an analysis without 'snap.target_os' is treated as 'ubuntu'. Schema 1.5 is additive over 1.4: adds the optional 'build.plugin_reason' field. Producers always write the current version.",
   "type": "object",
   "required": ["schema_version", "project", "snap", "build", "apps", "hooks", "layouts", "interfaces", "notes"],
   "allOf": [
@@ -60,7 +60,7 @@
     }
   ],
   "properties": {
-    "schema_version": { "enum": ["1.0", "1.1", "1.2", "1.3", "1.4"] },
+    "schema_version": { "enum": ["1.0", "1.1", "1.2", "1.3", "1.4", "1.5"] },
     "project": {
       "type": "object",
       "required": ["name", "version", "summary", "description", "grade"],
@@ -99,6 +99,10 @@
       "required": ["plugin"],
       "properties": {
         "plugin": { "type": "string" },
+        "plugin_reason": {
+          "type": "string",
+          "description": "The plugin chosen and the fact that decided it, e.g. 'go plugin: standard module layout' or 'nil: vendored toolchain would replace the go plugin's build step'."
+        },
         "plugin_config": { "type": "object" },
         "build_packages": { "type": "array", "items": { "type": "string" } },
         "stage_packages": { "type": "array", "items": { "type": "string" } },

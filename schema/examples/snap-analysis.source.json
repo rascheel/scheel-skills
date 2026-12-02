@@ -1,5 +1,5 @@
 {
-  "schema_version": "1.4",
+  "schema_version": "1.5",
   "target_arch": null,
   "project": {
     "name": "hello-cli",
@@ -19,6 +19,7 @@
   },
   "build": {
     "plugin": "go",
+    "plugin_reason": "go plugin: standard module layout, plain go build",
     "plugin_config": {},
     "build_packages": [],
     "stage_packages": [],

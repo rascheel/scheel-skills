@@ -57,8 +57,9 @@ apps:
 # --- PARTS ---
 parts:
   my-app:
-    # Prefer 'nil' plugin with explicit override-build commands.
-    # Use 'dump' only for pre-built binaries or file-copy snaps.
+    # build.plugin from the analysis, exactly; never switch it. Policy (decided by the
+    # analyzer): the language plugin when the build is standard and its default build
+    # step stays; nil when the recipe would replace that step; dump for prebuilt files.
     plugin: nil
     source: .
 
@@ -71,7 +72,9 @@ parts:
     #   - libssl3
 
     override-build: |
-      # Write explicit build + install commands here.
+      # craftctl default, then build.override_build_extra.
+      # With a language plugin these are extra steps after its build; with nil, the whole build.
+      craftctl default
       # Install everything relative to $CRAFT_PART_INSTALL.
       # Examples:
       #

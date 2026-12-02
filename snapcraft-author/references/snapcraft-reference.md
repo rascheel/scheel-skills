@@ -82,9 +82,25 @@ apps:
 
 ## Parts Section
 
+### Choosing a plugin
+
+The analyzer decides, records `build.plugin_reason`, and this skill renders the plugin
+exactly. The policy:
+
+- **Use the language plugin when the build is standard and its default build step stays.**
+  Plugin keys and extra steps after `craftctl default` still count as keeping it. You pick
+  up upstream plugin fixes for free.
+- **Use `nil` when the recipe would replace the plugin's build step**, or override its
+  toolchain or install layout. Once a recipe fights the plugin, changes to the plugin are
+  what break it, so spell the build out instead.
+- **Use `dump` for prebuilt files.**
+- Plugins differ between bases: check with `snapcraft list-plugins --base <base>`.
+
 ### nil Plugin
 
-Use when the build is custom enough that a language plugin would require contortions — multi-step pipelines, vendored toolchains, non-standard install layouts. Write all build steps yourself in `override-build`.
+The plugin for builds that would otherwise replace a language plugin's build step: pinned
+or vendored toolchains, project build scripts, multi-step pipelines. All build steps go in
+`override-build`.
 
 ```yaml
 parts:
@@ -142,7 +158,7 @@ parts:
 
 ### Language Plugins
 
-Prefer these when the project's build fits the plugin's conventions — they handle toolchain setup, environment variables, and install paths with less yaml than a hand-written `nil` build.
+Use these when the project builds the ecosystem's standard way (see "Choosing a plugin"). They handle toolchain setup, environment variables and install paths, and pick up plugin fixes without recipe changes.
 
 **go:**
 ```yaml

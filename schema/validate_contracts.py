@@ -2,7 +2,7 @@
 """
 validate_contracts.py — LXD-free contract gate for the snap-builder pipeline.
 
-Validates snap-analysis.json (schema 1.0 through 1.4) and snap-validation-results.json
+Validates snap-analysis.json (schema 1.0 through 1.5) and snap-validation-results.json
 (schema 1.0 through 1.2) against the documented shapes. It is the living definition of the "additive, optional-field" promise
 between snap-analyzer / snap-oci-analyzer, snapcraft-author, and snap-validator.
 
@@ -176,6 +176,8 @@ def main():
             (os.path.join(ex, "snap-analysis.source.json"), analysis_schema, "analysis (source)", True),
             (os.path.join(ex, "snap-analysis.source-options.json"), analysis_schema,
              "analysis (source, snap options)", True),
+            (os.path.join(ex, "snap-analysis.source-nil.json"), analysis_schema,
+             "analysis (source, nil plugin)", True),
             (os.path.join(ex, "snap-analysis.ubuntu-core-graphical.json"), analysis_schema,
              "analysis (ubuntu-core, graphical)", True),
             (os.path.join(ex, "snap-validation-results.oci.json"), results_schema, "results (oci)", True),

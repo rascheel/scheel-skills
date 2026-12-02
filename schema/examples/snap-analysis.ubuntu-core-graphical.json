@@ -1,5 +1,5 @@
 {
-  "schema_version": "1.4",
+  "schema_version": "1.5",
   "target_arch": null,
   "project": {
     "name": "kiosk-mastermind",
@@ -19,6 +19,7 @@
   },
   "build": {
     "plugin": "nil",
+    "plugin_reason": "nil: the app comes from stage-packages, nothing to build",
     "plugin_config": {},
     "build_packages": [],
     "stage_packages": ["gnome-mastermind", "xkb-data"],

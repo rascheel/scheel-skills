@@ -12,7 +12,7 @@ description: >
 license: "Apache-2.0"
 metadata:
   author: "Canonical"
-  version: "1.5.0"
+  version: "1.6.0"
   summary: "Scans a codebase and writes snap-analysis.json — a structured packaging specification consumed by snapcraft-author, including target_arch for cross-arch builds."
   tags:
     - snap
@@ -158,22 +158,40 @@ Set `grade: stable` for production-ready apps, `devel` for work-in-progress.
 
 ## Step 3: Select Plugin
 
-Choose the snapcraft plugin that best fits the build:
+**Policy: use the language plugin when the build is standard; otherwise use `nil`.**
 
-| Condition | Plugin |
-|---|---|
-| Go module project (`go.mod` present) | `go` |
-| Python project (`setup.py` / `pyproject.toml`) | `python` |
-| Node.js project (`package.json`) | `npm` |
-| CMake project (`CMakeLists.txt`) | `cmake` |
-| Meson project (`meson.build`) | `meson` |
-| Rust/Cargo project (`Cargo.toml`) | `rust` |
-| Non-standard or multi-stage build | `nil` with explicit `override-build` commands |
-| Pre-built binaries / scripts only | `dump` |
+1. **Find the matching language plugin** for the build system (checklist §2 table: `go`,
+   `rust`, `python`/`uv`/`poetry`, `npm`, `cmake`, `meson`, `make`, `autotools`, …).
+2. **Use it when the project builds the ecosystem's standard way and the plugin's default
+   build step can stay.** Two things still count as keeping it:
+   - plugin keys in `build.plugin_config` (for example `go-buildtags`, `cmake-parameters`)
+   - extra steps **after** the default build (generating completions, fetching assets,
+     compiling grammars), recorded in `build.override_build_extra`. snapcraft-author emits
+     an `override-build` that runs `craftctl default` first and then those steps.
+3. **Use `nil` when the recipe would fight the plugin.** Any one of these is enough:
+   - the `override-build` would have to **replace** the plugin's build rather than run
+     after it
+   - the toolchain must come from somewhere the plugin doesn't take it from (a vendored or
+     pinned compiler the Makefile downloads, a version the plugin can't select)
+   - most installed files would need moving to a different layout after the plugin installs
+   - several build systems run in the one part
 
-If post-build steps are needed on top of a language plugin (e.g. fetching assets,
-compiling grammars), note them in `build.override_build_extra` — snapcraft-author will add an
-`override-build` that calls `craftctl default` first then appends the extra steps.
+   With `nil`, put the **whole** build in `build.override_build_extra`, installing into
+   `$CRAFT_PART_INSTALL`. (`craftctl default` does nothing under `nil`.)
+4. **Use `dump`** only for prebuilt binaries or files that need no build step (scripts,
+   assets).
+5. **Check the plugin exists for the base:** `snapcraft list-plugins --base <snap.base>`.
+   If it isn't listed, use `nil` and say so in the reason.
+
+**Always record `build.plugin_reason`**: the plugin, then the fact that decided it.
+- "go plugin: standard module layout, plain go build"
+- "rust plugin: standard cargo build; completions generated after it"
+- "nil: the Makefile downloads a pinned Go toolchain; the go plugin's build step would be
+  replaced"
+- "dump: prebuilt release binaries"
+
+Don't choose `nil` because it feels more explicit, and don't choose a plugin just because
+its build file is present. The question is whether the plugin's default build stays.
 
 ---
 
@@ -251,7 +269,7 @@ Write the file to the project-scoped `/tmp` path (`/tmp/snap-analysis-$(basename
 
 ```json
 {
-  "schema_version": "1.4",
+  "schema_version": "1.5",
   "project": {
     "name": "<snap-name>",
     "version": "<version>",
@@ -270,6 +288,7 @@ Write the file to the project-scoped `/tmp` path (`/tmp/snap-analysis-$(basename
   },
   "build": {
     "plugin": "<plugin name>",
+    "plugin_reason": "<plugin: the fact that decided it>",
     "plugin_config": {},
     "build_packages": [],
     "stage_packages": [],
@@ -323,6 +342,9 @@ Write the file to the project-scoped `/tmp` path (`/tmp/snap-analysis-$(basename
 - `apps[].plugs`: declare `home` / `removable-media` only on apps that can reach
   user-chosen paths
 - `apps[].plugs`: list only interface names, not full plug definitions
+- `build.plugin_reason`: always set (Step 3)
+- `build.override_build_extra`: steps after the plugin's default build, or, with `nil`, the
+  whole build
 - `build.plugin_config`: plugin-specific keys (e.g. `{"go-importpath": "..."}` for the go plugin)
 - `layouts`: only include when the app hardcodes paths outside of snap-writable locations
 - `hooks`: empty array `[]` when no hooks are needed; must contain `configure` whenever
@@ -343,7 +365,7 @@ Write the file to the project-scoped `/tmp` path (`/tmp/snap-analysis-$(basename
   from Step 1b. Never set a `build-base` (the analysis has no such field, and snapcraft
   only accepts one with `base: bare`)
 - `apps[].extensions`: from Step 4. On `ubuntu-core`, only `gpu`
-- `schema_version`: always `"1.4"`, whichever optional fields are populated
+- `schema_version`: always `"1.5"`, whichever optional fields are populated
 
 Before reporting, check:
 - `snap.base` and `snap.target_os` are set, each with a reason;
@@ -364,7 +386,7 @@ user and the `snapcraft-author` skill know where it is):
 
 - **Base** and **target OS**, each with its reason. Say plainly when the base is the
   default and not detected
-- **Language / plugin** chosen and why
+- **Language / plugin** chosen, with `build.plugin_reason`
 - **Extensions** per app, or "none" (and why, on `ubuntu-core`)
 - **Apps** — each app's type (command or service) and the upstream usage or service
   signal behind it
