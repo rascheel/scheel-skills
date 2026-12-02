@@ -1,18 +1,14 @@
 ---
 name: snap-analyzer
 description: >
-  Scans an existing application codebase and produces a snap-analysis.json file that
-  captures everything needed to package the app as a snap: language/runtime, build system,
-  entry points, system resource requirements, snap plugin recommendation, interface list,
-  hook requirements, confinement type, and layout needs. Does NOT write snapcraft.yaml —
-  its output is consumed by the snapcraft-author skill. WHEN: analyze snap requirements,
-  snap analysis, scan for snap interfaces, identify snap plugs, snap project analysis,
-  pre-packaging scan, snap dependency discovery, snap confinement analysis, snap interface
-  mapping, prepare snap packaging.
+  Pipeline stage, normally run by snap-builder. Scans a source-code project
+  and writes snap-analysis.json: base, target OS, plugin, apps, interfaces, hooks, layouts
+  and confinement. Never writes snapcraft.yaml. WHEN: analyze a project for snap
+  packaging, which snap interfaces or plugs does this need.
 license: "Apache-2.0"
 metadata:
   author: "Canonical"
-  version: "1.8.0"
+  version: "1.8.1"
   summary: "Scans a codebase and writes snap-analysis.json — a structured packaging specification consumed by snapcraft-author, including target_arch for cross-arch builds."
   tags:
     - snap

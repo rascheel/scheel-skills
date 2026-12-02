@@ -1,19 +1,14 @@
 ---
 name: snap-trimmer
 description: >
-  Trims and shrinks snap packages by editing snapcraft.yaml — never by hand-editing or
-  repacking the .snap artifact. Analyzes a prebuilt .snap as ground truth, finds removal
-  candidates (lint-flagged unused libraries, duplicates against the base and content/
-  extension snaps, internal duplicate libs, classic cruft), proposes a plan, edits the
-  yaml, then rebuilds and verifies with size, file-list, lint, and soname-resolution
-  checks. WHEN: reduce snap size, shrink a snap, make my snap smaller, remove unused
-  libraries from a snap, act on snapcraft lint warnings, unused library warnings, add or
-  improve a cleanup part, deduplicate against base or content snaps, dedupe extension libs,
-  why is my snap so big, my .snap file is too large, trim snapcraft.yaml.
+  Shrinks an already-built snap by editing snapcraft.yaml (never the .snap):
+  finds unused and duplicate libraries and build leftovers, then rebuilds and checks
+  nothing broke. Run separately, after the pipeline. WHEN: my snap is too big, reduce
+  snap size, act on snapcraft lint unused-library warnings.
 license: "Apache-2.0"
 metadata:
   author: "Canonical"
-  version: "1.1.0"
+  version: "1.1.1"
   summary: "Shrinks snaps by editing snapcraft.yaml — analyzes a prebuilt .snap, plans safe removals, rebuilds, and verifies via soname checks and smoke tests."
   tags:
     - snap

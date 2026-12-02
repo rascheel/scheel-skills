@@ -1,23 +1,14 @@
 ---
 name: snap-oci-analyzer
 description: >
-  Alternative producer of snap-analysis.json for OCI/container input: Docker Hub URLs,
-  image references, `docker save` tarballs, or pre-extracted `config.json` + `rootfs/`.
-  Downloads with skopeo, extracts via docker-to-snap (https://github.com/canonical/docker-to-snap),
-  derives the build architecture from
-  OCI metadata, and delegates binary analysis to analyze-binary-for-snapping. Emits the
-  facts needed to package the image — interfaces, layouts, overrides, content interfaces,
-  config options, system-usernames, glibc/merged-usr — as an `oci` block. Does NOT write
-  snapcraft.yaml; it is the OCI sibling of snap-analyzer, consumed by snapcraft-author. WHEN:
-  OCI config to snap, container to snap, config.json snap analysis, docker save tarball to
-  snap, docker image to snap, snap interfaces from OCI, snap layout from rootfs, OCI
-  architecture to snapcraft build-for, snap confinement from container image, convert OCI
-  image to snap, analyze container for snap, docker-to-snap analysis, Docker Hub URL to
-  snap, download container image for snap analysis.
+  Pipeline stage, normally run by snap-builder. Analyzes a Docker/OCI image
+  (Docker Hub URL, image reference, docker save tarball, or config.json plus rootfs) and
+  writes snap-analysis.json with OCI facts. Never writes snapcraft.yaml. WHEN: analyze a
+  container image for snap packaging, OCI image to snap analysis.
 license: "Apache-2.0"
 metadata:
   author: "Canonical"
-  version: "1.1.4"
+  version: "1.1.5"
   summary: "Analyzes OCI/Docker container input and writes snap-analysis.json (schema 1.6, with an oci block) — the packaging spec consumed by snapcraft-author."
   tags:
     - snap

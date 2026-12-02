@@ -1,22 +1,14 @@
 ---
 name: snapcraft-author
 description: >
-  Pipeline stage, normally invoked by the snap-builder skill — to package an application
-  as a snap, use snap-builder instead. Reads a snap-analysis.json file produced by
-  snap-analyzer or snap-oci-analyzer and generates all files needed to package the
-  application as a snap: snapcraft.yaml on the base the analysis chooses, lifecycle hooks,
-  and a SNAP_PACKAGING.md guide documenting how to build, install, and test the snap and
-  which connectors must be enabled. Runs snapcraft pack and iterates until the build
-  succeeds; in patch mode, applies snap-validation-results.json findings. Use directly only
-  to (re)generate packaging from an existing snap-analysis.json. WHEN: render snapcraft.yaml
-  from snap-analysis.json, regenerate snapcraft.yaml, patch snapcraft.yaml from validation
-  results, write snapcraft yaml, snapcraft configuration, snap hooks, snap platforms
-  build-for, system-usernames, snap override-build, snap content interface, snap configure
-  hook from OCI.
+  Pipeline stage, normally run by snap-builder; to package an app, use
+  snap-builder. Turns snap-analysis.json into snapcraft.yaml, hooks and SNAP_PACKAGING.md,
+  builds the snap, and patches it from snap-validation-results.json. WHEN: regenerate
+  snapcraft.yaml from snap-analysis.json, apply validation results to snapcraft.yaml.
 license: "Apache-2.0"
 metadata:
   author: "Canonical"
-  version: "2.7.0"
+  version: "2.7.1"
   summary: "Reads snap-analysis.json and generates snapcraft.yaml, hooks, and a packaging guide, then builds the snap; renders OCI recipes when the analysis has an oci key."
   tags:
     - snap

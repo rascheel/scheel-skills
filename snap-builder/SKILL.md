@@ -1,21 +1,15 @@
 ---
 name: snap-builder
 description: >
-  Entry point for packaging any application as a snap — start here. Takes a source-code
-  project or OCI/Docker container input all the way to a validated, installable snap with
-  correct interfaces by coordinating snap-analyzer (or snap-oci-analyzer), snapcraft-author,
-  and snap-validator as sequential sub-agents: analyze → package → validate → patch → rebuild,
-  looping the validate/patch/rebuild cycle until the snap runs clean or a maximum iteration
-  limit is reached. Each sub-agent runs in its own focused context to minimize token usage.
-  WHEN: package as snap, snap this application, make a snap, create snap, convert to snap,
-  add snap support, snap packaging, package with snapcraft, snap from scratch, full snap
-  pipeline, end-to-end snap packaging, build and test snap, package and validate snap,
-  automate snap packaging, snap workflow, docker image to snap, container to snap,
-  OCI container to snap, snap containerize, build a snap, snap build.
+  Start here to package any application as a snap, from source code or a
+  Docker/OCI image. Runs the full pipeline (analyze, write snapcraft.yaml, build, test in
+  LXD, patch, rebuild) by delegating to the other snap skills, and loops until the snap
+  runs clean. WHEN: package this as a snap, make a snap, convert to snap, docker image to
+  snap, build and test a snap.
 license: "Apache-2.0"
 metadata:
   author: "Canonical"
-  version: "2.2.2"
+  version: "2.2.3"
   summary: "End-to-end snap pipeline for source or OCI input: delegates analysis, packaging, validation, and iterative patching to focused sub-agents."
   tags:
     - snap

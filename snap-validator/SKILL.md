@@ -1,22 +1,14 @@
 ---
 name: snap-validator
 description: >
-  Validates snap packages by provisioning a clean LXD container, installing with
-  --dangerous, running all declared CLI apps and daemons, and capturing AppArmor/SecComp
-  denials via snappy-debug. Records denials in snap-validation-results.json for
-  snapcraft-author to act on — never patches snapcraft.yaml directly. Hard-stops for classic
-  confinement. Runs a devmode-first crash check, flags store-review-only interfaces, and
-  selects an arch-appropriate test environment for any cross-architecture build (OCI or
-  general). Checks snap set. Also reports OCI rootfs reproducibility diffs — all report-only. WHEN: validate snap interfaces,
-  test snap in LXD, snap AppArmor denials, snap security testing, find snap plugs, snap
-  confinement issues, snappy-debug scan, snap runtime testing, snap permissions audit,
-  snapcraft.yaml interfaces, snap seccomp denial, snap access denied, devmode crash check,
-  ELF interpreter crash, store-review-only interfaces, snap rootfs reproducibility,
-  architecture-aware snap test environment.
+  Pipeline stage, normally run by snap-builder. Installs a built .snap in a
+  clean LXD container, runs its apps and services, and records AppArmor/seccomp denials
+  and other failures in snap-validation-results.json. Reports only; never edits
+  snapcraft.yaml. WHEN: test a snap in LXD, find a snap's AppArmor or seccomp denials.
 license: "Apache-2.0"
 metadata:
   author: "Canonical"
-  version: "1.5.2"
+  version: "1.5.3"
   summary: "Runs a snap in LXD: reports denials, devmode, store-review interfaces, and arch-aware test env; OCI reproducibility — never patches yaml."
   tags:
     - snap
