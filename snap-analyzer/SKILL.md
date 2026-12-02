@@ -12,7 +12,7 @@ description: >
 license: "Apache-2.0"
 metadata:
   author: "Canonical"
-  version: "1.6.1"
+  version: "1.7.0"
   summary: "Scans a codebase and writes snap-analysis.json — a structured packaging specification consumed by snapcraft-author, including target_arch for cross-arch builds."
   tags:
     - snap
@@ -101,7 +101,10 @@ evidence points to an older release, use `core22` and say why in `notes[]`.
 - **`ubuntu`** (desktop or server): every other case.
 
 The target OS decides the rules for extensions, graphics and confinement in the steps
-below. snap-builder shows the base and the target OS with their reasons to the user before
+below. **On `ubuntu-core`, also read `references/ubuntu-core-rules.md`** before deciding
+hooks, wrappers, layouts or config: it lists what a snap must not do on a Core device
+(create users, write host paths, rely on manual `snap connect`, …) and what to record
+instead. snap-builder shows the base and the target OS with their reasons to the user before
 packaging, so write reasons a person can check.
 
 ---
@@ -199,6 +202,12 @@ its build file is present. The question is whether the plugin's default build st
 
 For each system resource identified in Step 1, find the corresponding snap interface.
 Consult `references/snap-interfaces-catalog.md`.
+
+**Device agents.** If the app manages other snaps or the device (installs or refreshes
+snaps, applies fleet configuration, reads the model or serial, schedules updates), read
+`references/device-agents.md` first. Prefer `snapctl` and the narrowest interface. Record
+`snapd-control` only when the app must drive the snapd API, and add a `notes[]` entry
+saying it needs a Store grant before the snap can even be installed.
 
 For each interface record:
 - The interface name
@@ -369,8 +378,10 @@ Write the file to the project-scoped `/tmp` path (`/tmp/snap-analysis-$(basename
 
 Before reporting, check:
 - `snap.base` and `snap.target_os` are set, each with a reason;
-- on `ubuntu-core`: confinement is `strict`, no app lists an extension other than `gpu`, and
-  every graphical app follows `references/ubuntu-core-graphics.md`;
+- on `ubuntu-core`: confinement is `strict`, no app lists an extension other than `gpu`,
+  every graphical app follows `references/ubuntu-core-graphics.md`, nothing breaks
+  `references/ubuntu-core-rules.md`, and every manual-connect interface is listed in
+  `notes[]` as needing a gadget `connections:` entry or a Store grant;
 - if `config_options` is non-empty, `hooks` contains `configure`;
 - every snap option is read by the upstream code or by the wrapper of a justified service
   app, never invented for a plain command;
@@ -409,4 +420,6 @@ Do **not** generate `snapcraft.yaml` or any other snap artifact — that is the
 | `references/analysis-checklist.md` | Systematic checklist for scanning a codebase |
 | `references/snap-interfaces-catalog.md` | Maps system resources to snap interface names, AC/MC status |
 | `references/snap-hooks-reference.md` | Reference for snap lifecycle hooks |
+| `references/ubuntu-core-rules.md` | What a snap must not do on Ubuntu Core, and what to do instead (read only for `ubuntu-core`; shared copy with snapcraft-author) |
+| `references/device-agents.md` | Snaps that manage other snaps or the device: snapctl first, `snapd-control` and its Store grant, narrower interfaces |
 | `references/ubuntu-core-graphics.md` | Graphical apps on Ubuntu Core: the iot-example-graphical-snap pattern per base and toolkit (shared copy with snapcraft-author) |

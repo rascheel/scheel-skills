@@ -28,6 +28,8 @@ Target OS signals for `ubuntu-core`:
 - [ ] A graphical app that upstream runs full screen as a service, with no desktop session?
 - [ ] Docs describe deploying to Ubuntu Core or to IoT / embedded devices?
 
+- [ ] The app manages other snaps or the device (fleet/OTA agent, calls the snapd API)? → read `device-agents.md`; this doesn't by itself mean `ubuntu-core`
+
 None of these → `ubuntu`. Arm hardware alone is **not** a signal: plenty of arm64 machines
 run regular Ubuntu.
 

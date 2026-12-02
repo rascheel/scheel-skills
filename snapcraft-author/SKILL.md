@@ -16,7 +16,7 @@ description: >
 license: "Apache-2.0"
 metadata:
   author: "Canonical"
-  version: "2.5.1"
+  version: "2.6.0"
   summary: "Reads snap-analysis.json and generates snapcraft.yaml, hooks, and a packaging guide, then builds the snap; renders OCI recipes when the analysis has an oci key."
   tags:
     - snap
@@ -138,6 +138,10 @@ Translate every field from `snap-analysis.json` — do not leave placeholder com
   when the list is absent or empty. **Never add an extension the analysis doesn't list**,
   even for a GUI app: the analyzer has already applied the target-OS rule (no desktop
   extensions on Ubuntu Core).
+- **Ubuntu Core** (`snap.target_os: ubuntu-core`): read `references/ubuntu-core-rules.md`
+  before writing hooks and wrappers. No hook or wrapper may create users, write host paths,
+  install packages or touch host units, even when an upstream script does. Encode the
+  change as the rules file says, or report it.
 - **Ubuntu Core graphical apps** (`snap.target_os: ubuntu-core` and an app with the `gpu`
   extension or the `wayland` plug): build the manifest from
   `references/ubuntu-core-graphics.md` rather than the plain template. That means:
@@ -463,6 +467,7 @@ After the build succeeds, summarize in the chat:
 | `assets/configure-hook-template.sh` | Starter `snap/hooks/configure` with validation for common option types (OCI mode, and source-mode snap options) |
 | `assets/install-hook-additions.sh` | Additions to merge into a `docker-to-snap` install hook for default config + initial keys (OCI mode) |
 | `references/snapcraft-reference.md` | snapcraft.yaml field syntax for core22 / core24 / core26: parts, plugins, stage vs prime, extensions |
+| `references/ubuntu-core-rules.md` | What a snap must not do on Ubuntu Core (read only for `ubuntu-core`; shared copy with snap-analyzer) |
 | `references/ubuntu-core-graphics.md` | Graphical apps on Ubuntu Core: the iot-example-graphical-snap pattern per base and toolkit (shared copy with snap-analyzer) |
 | `references/snap-hooks-reference.md` | Lifecycle hooks (including source-mode `configure` patterns) + OCI operator-configuration hook-body rendering |
 | `references/snap-interfaces-catalog.md` | Interface names and AC/MC status |

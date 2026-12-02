@@ -137,6 +137,23 @@ Each entry lists: the interface name, what it grants, detection signals, and whe
 
 ---
 
+## Device Management (privileged)
+
+Agents that manage other snaps or the device. Read `snap-analyzer/references/device-agents.md`
+before recording any of these: prefer `snapctl` and the narrowest interface, and note the
+Store grant each privileged one needs.
+
+| Interface | Grants | Detection signals | Connect |
+|-----------|--------|-------------------|---------|
+| `snapd-control` | Full snapd REST API on `/run/snapd.socket`; `refresh-schedule: managed` attribute | Installs/refreshes/removes snaps, fleet or OTA agent, calls `/v2/snaps` | Store-granted only (not installable without a snap declaration) |
+| `snap-refresh-control` | `snapctl refresh --proceed` for pending refreshes | Coordinates when other snaps refresh | Store-granted only |
+| `snap-refresh-observe` | Read refresh progress and inhibition | Reports update status to a server | MC |
+| `account-control` | Manage non-system user accounts | Provisions login users on Ubuntu Core (never for an app's own service user; use `system-usernames`) | MC |
+| `kernel-module-load` | Load specific, declared kernel modules | `modprobe` of a known module | Privileged |
+| `custom-device` | Device nodes, files and udev rules declared by the gadget | Board-specific hardware with no standard interface | MC (slot from the gadget) |
+
+---
+
 ## D-Bus / Services
 
 | Interface | Grants | Detection signals | Connect |

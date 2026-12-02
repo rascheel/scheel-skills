@@ -89,6 +89,11 @@ that starts on boot on a Core device. A **`daemon` snap option** chooses between
 
 - The `install` hook sets `daemon=true` on Ubuntu Core and `daemon=false` on classic Ubuntu,
   using `snapctl model` and its `classic:` field. It runs only when the option is unset.
+  **Caveat:** snapd lets only gadget and kernel snaps, snaps from the model's brand, or
+  snaps with `snapd-control` read the model. For any other publisher `snapctl model` fails,
+  the hook falls back to `daemon=false`, and the kiosk never starts on the device. Unless
+  the snap's publisher is the device brand, also set the default in the gadget:
+  `defaults: { <snap-id>: { daemon: true } }`.
 - The `configure` hook validates `true`/`false`, then runs `snapctl start --enable` or
   `snapctl stop --disable` on the service.
 
