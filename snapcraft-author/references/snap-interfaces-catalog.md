@@ -123,7 +123,6 @@ Each entry lists: the interface name, what it grants, detection signals, and whe
 | `log-observe` | Read `/var/log`, `journalctl`, set kernel log rate-limiting | Log readers, monitoring agents, syslog access | MC |
 | `mount-observe` | Read-only mount table and quota info | `df`, `/proc/mounts` reads, filesystem monitoring | MC |
 | `process-control` | `kill()`, `setpriority()` on any process | Process management tools, `nice`, `renice`, task managers | MC |
-| `ptrace` | `ptrace()` syscall (attach to any process) | `gdb`, `strace`, `ltrace`, profilers | MC |
 | `system-trace` | Kernel tracing facilities (perf, eBPF, ftrace) | `perf`, `bpftrace`, `ftrace`, `SystemTap` | MC |
 | `daemon-notify` | Send systemd `sd_notify` status from service | Services using `sd_notify()`, `Type=notify` systemd units | MC |
 | `shutdown` | Shut down or restart the system | `systemctl poweroff`, `reboot`, power management daemons | MC |
@@ -214,7 +213,7 @@ Store grant each privileged one needs.
 
 | Interface | Grants | Detection signals | Connect |
 |-----------|--------|-------------------|---------|
-| `calendar-services` | Evolution Data Server (EDS) calendar D-Bus API | GNOME Calendar integration, `libecal`, EDS calendar access | MC |
+| `calendar-service` | Evolution Data Server (EDS) calendar D-Bus API | GNOME Calendar integration, `libecal`, EDS calendar access | MC |
 | `contacts-service` | Evolution Data Server (EDS) address book D-Bus API | GNOME Contacts integration, `libebook`, EDS address book | MC |
 
 ---

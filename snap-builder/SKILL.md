@@ -9,7 +9,7 @@ description: >
 license: "Apache-2.0"
 metadata:
   author: "Canonical"
-  version: "2.3.0"
+  version: "2.3.1"
   summary: "End-to-end snap pipeline for source or OCI input: delegates analysis, packaging, validation, and iterative patching to focused sub-agents."
   tags:
     - snap
@@ -436,7 +436,8 @@ If the loop hit the 5-iteration limit, list the remaining entries from the final
 `snap-validation-results.json` and suggest:
 
 1. Run `snap run --shell <snap-name>.<app>` and reproduce the failure manually
-2. Check `journalctl -xe | grep -i apparmor` for additional context
+2. For failures without a clear denial, use `snap-validator`'s `references/debugging.md`
+   (`snap run --strace`, `--debug-log`, `snap changes`, …)
 3. Consult `snap-validator`'s `references/denial-to-interface.md`
 
 ### Unresolved Reproducibility Diffs (OCI mode, if loop exhausted)

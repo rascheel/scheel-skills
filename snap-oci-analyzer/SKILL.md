@@ -8,7 +8,7 @@ description: >
 license: "Apache-2.0"
 metadata:
   author: "Canonical"
-  version: "1.1.5"
+  version: "1.1.6"
   summary: "Analyzes OCI/Docker container input and writes snap-analysis.json (schema 1.6, with an oci block) — the packaging spec consumed by snapcraft-author."
   tags:
     - snap

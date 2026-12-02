@@ -8,7 +8,7 @@ description: >
 license: "Apache-2.0"
 metadata:
   author: "Canonical"
-  version: "2.7.2"
+  version: "2.7.3"
   summary: "Reads snap-analysis.json and generates snapcraft.yaml, hooks, and a packaging guide, then builds the snap; renders OCI recipes when the analysis has an oci key."
   tags:
     - snap
@@ -200,7 +200,7 @@ Include:
 4. List every interface where `auto_connected: false` with the exact `snap connect` command
 5. How to install with real confinement once manual devmode testing passes: `sudo snap install --dangerous *.snap`
 6. How to submit to the Snap Store (optional, if the app looks store-ready)
-7. Common troubleshooting (AppArmor denials via `snap run --shell`, `journalctl -xe`)
+7. Common troubleshooting: denials via `sudo snappy-debug` (`snap install snappy-debug`), and `snap run --shell`, `snap run --strace` (`snap install strace-static`) and `snap changes` for failures without a denial
 8. Any items from `notes[]` in `snap-analysis.json` that the user should be aware of
 9. If `target_arch` is non-null, note the target architecture and that the `platforms:`
    stanza already pins it — no `--build-for` flag is needed on `snapcraft pack`
@@ -347,8 +347,8 @@ python3 <skill-dir>/scripts/patch_snapcraft.py \
 # Override steps on a part
 python3 <skill-dir>/scripts/patch_snapcraft.py \
   --snapcraft snap/snapcraft.yaml --part <part> \
-  --override-build "patchelf --set-interpreter \$SNAPCRAFT_PART_INSTALL/lib/ld.so \$SNAPCRAFT_PART_INSTALL/usr/bin/<app>" \
-  --override-build "chmod 755 \$SNAPCRAFT_PART_INSTALL/usr/bin/<app>"
+  --override-build "patchelf --set-interpreter /snap/<snap>/current/lib64/ld-linux-x86-64.so.2 \$CRAFT_PART_INSTALL/usr/bin/<app>" \
+  --override-build "chmod 755 \$CRAFT_PART_INSTALL/usr/bin/<app>"
 ```
 
 Exit codes: `1` file not found · `2` app not found · `3` YAML parse error · `4` no
@@ -384,7 +384,7 @@ snapcraft pack 2>&1
 
 **If the error output alone isn't enough to diagnose the failure**, drop into the LXD
 build instance instead of guessing: `snapcraft pack --shell-after` opens a shell after
-the build steps run (inspect what actually landed in `$SNAPCRAFT_PART_INSTALL`);
+the build steps run (inspect what actually landed in `$CRAFT_PART_INSTALL`);
 `snapcraft pack --shell` opens one before they run (inspect the fetched sources/build
 environment). Both work for any build, not just failures — use them whenever text
 output leaves the cause ambiguous.

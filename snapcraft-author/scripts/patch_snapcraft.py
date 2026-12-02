@@ -15,8 +15,8 @@ Usage:
     python3 scripts/patch_snapcraft.py \\
         --snapcraft snap/snapcraft.yaml \\
         --part oci-container \\
-        --override-build "patchelf --set-interpreter \\$SNAPCRAFT_PART_INSTALL/lib/ld.so \\$SNAPCRAFT_PART_INSTALL/usr/bin/myapp" \\
-        --override-build "chmod 755 \\$SNAPCRAFT_PART_INSTALL/usr/bin/myapp"
+        --override-build "patchelf --set-interpreter /snap/myapp/current/lib64/ld-linux-x86-64.so.2 \\$CRAFT_PART_INSTALL/usr/bin/myapp" \\
+        --override-build "chmod 755 \\$CRAFT_PART_INSTALL/usr/bin/myapp"
 
 Options:
     --snapcraft PATH       Path to snapcraft.yaml (auto-detected if omitted)

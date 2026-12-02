@@ -8,15 +8,19 @@ Reference for installing a built snap, testing runtime behaviour, and iterating 
 
 ### Method A: `snap install --dangerous --devmode` (First Run)
 
-Install the snap without confinement. Use this as the **first test** after every new snap build —
-confirm the application runs correctly before fighting confinement issues.
+Install the snap with confinement in complain mode. Use this as the **first test** after
+every new snap build — confirm the application runs correctly before fighting confinement
+issues.
 
 ```bash
 snap install --dangerous --devmode myapp_1.0_amd64.snap
 ```
 
-- AppArmor and seccomp are **fully bypassed** — the snap runs unconfined
-- All interfaces are implicitly connected
+- AppArmor and seccomp **don't enforce, but still log**: each violation appears in the
+  journal as `apparmor="ALLOWED"` (seccomp as `type=1326`), so one devmode run shows
+  everything strict mode would deny (snapd `interfaces/apparmor/backend.go`, `complain`;
+  `interfaces/seccomp/backend.go`, `@complain`)
+- Plugs aren't connected by devmode; they just aren't needed while nothing is enforced
 - Service lifecycle hooks (`install`, `post-refresh`, `remove`, `configure`) run normally
 - Daemons start automatically if declared as such in `snapcraft.yaml`
 

@@ -108,7 +108,7 @@ strings /lib/x86_64-linux-gnu/libc.so.6 2>/dev/null \
    step, so the OCI app can find its own libraries without `LD_LIBRARY_PATH`.
    This step is included in the template's `override-build:` after
    `patch_interpreter.sh`. See `references/override-steps-guide.md §2` for the
-   ET_EXEC-only RPATH rule.
+   executables-only RPATH rule.
 
 Together, (1) prevents the base-snap shell crash and (2) ensures the OCI
 application still finds its libraries.

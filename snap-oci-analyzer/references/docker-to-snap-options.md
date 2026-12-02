@@ -113,7 +113,7 @@ After a successful `docker-to-snap --suppress-build` run, the output folder cont
 │   │                                  (exports ALL container env vars, not just PATH;
 │   │                                   resolves the entrypoint's own shebang explicitly
 │   │                                   instead of relying on the kernel's shebang parser)
-│   ├── embed_rpath.sh              ← embeds RPATH into all ET_EXEC ELF binaries
+│   ├── embed_rpath.sh              ← embeds RPATH into the image's ELF executables
 │   ├── patch_coreutils_shebang.sh  ← rewrites coreutils-single applet shebangs to the
 │   │                                  image's own coreutils (Amazon Linux 2023 / RHEL 9+)
 │   ├── patch_interpreter.sh        ← patches ELF interpreter to snap-local path

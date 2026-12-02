@@ -8,7 +8,7 @@ description: >
 license: "Apache-2.0"
 metadata:
   author: "Canonical"
-  version: "1.5.3"
+  version: "1.6.0"
   summary: "Runs a snap in LXD: reports denials, devmode, store-review interfaces, and arch-aware test env; OCI reproducibility — never patches yaml."
   tags:
     - snap
@@ -119,8 +119,9 @@ lxc launch ubuntu:24.04 snap-test-env \
 # Wait for initialisation
 lxc exec snap-test-env -- cloud-init status --wait
 
-# Install required tools
-lxc exec snap-test-env -- apt-get install -y squashfuse snappy-debug
+# Install required tools (snappy-debug is a snap, not a Debian package)
+lxc exec snap-test-env -- apt-get install -y squashfuse
+lxc exec snap-test-env -- snap install snappy-debug
 
 # Transfer the snap
 lxc file push <snap-file>.snap snap-test-env/tmp/<snap-file>.snap
@@ -167,9 +168,11 @@ timeout 20 <snap-name>.<app> --help 2>&1 | head -20 || true
 Confirm the entrypoint/daemon starts without crashing and the logs show no ELF-interpreter
 or library errors.
 
-> **ELF interpreter crash pattern:** if the process exits immediately with **no output**,
-> the interpreter layout or `LD_LIBRARY_PATH` is wrong — a **build-correctness** bug, not a
-> confinement issue. Record it in `devmode_notes[]` (quote the log/exit evidence).
+> **ELF interpreter crash pattern:** if starting the app fails with "No such file or
+> directory" (or "required file not found") although the binary exists, its ELF interpreter
+> points to a path that isn't in the installed snap. That, or a wrong `LD_LIBRARY_PATH`, is
+> a **build-correctness** bug, not a confinement issue. Record it in `devmode_notes[]`
+> (quote the log/exit evidence). `references/debugging.md` lists the tools for crashes.
 
 - **Pass:** set `devmode_pass: true`, `devmode_notes: []`, and continue to Step 3.
 - **Fail:** set `devmode_pass: false`, populate `devmode_notes[]`, write results, and
@@ -181,33 +184,59 @@ or library errors.
 
 ## Step 3: Execution & Monitoring Loop
 
+### 3.0 Reinstall strict and connect the declared plugs
+
+Step 2.5 left the snap installed in devmode, where nothing is enforced. Reinstall it
+strict, then connect every plug the snap declares that isn't connected yet. Otherwise a
+manual-connect plug the manifest already has shows up as a denial, the patch step has
+nothing to add, and the loop never converges.
+
+```bash
+lxc exec snap-test-env -- snap remove --purge <snap-name>
+lxc exec snap-test-env -- snap install --dangerous /tmp/<snap-file>.snap
+lxc exec snap-test-env -- snap debug confinement     # must print "strict"
+# Connect each unconnected plug (Slot column "-") to the system slot
+lxc exec snap-test-env -- snap connections <snap-name> |
+  awk 'NR > 1 && $3 == "-" { print $2 }' |
+  while read -r plug; do
+    lxc exec snap-test-env -- snap connect "$plug" || echo "not connected: $plug"
+  done
+```
+
+A plug that can't connect (no matching slot in the container: a content plug without its
+provider, a gadget slot, a Store-only interface) stays unconnected. List it in the summary
+(§5.2) and don't count denials that only it would fix as patch candidates. If
+`snap debug confinement` prints anything other than `strict`, the container can't enforce
+confinement: add a `diagnostics[]` entry (`confinement-not-enforced`) and stop.
+
 Process each app in turn. Maintain a running denial log throughout.
 
 ### 3.1 CLI apps
 
+`snappy-debug` reads the journal and only reports violations newer than its input, so
+note the time before running each app and read the journal from then on.
+
 ```bash
-# Start snappy-debug in the background
-lxc exec snap-test-env -- snappy-debug &
+T=$(lxc exec snap-test-env -- date '+%Y-%m-%d %H:%M:%S')
 
 # Run the app (bounded; an Ubuntu Core graphical app waits for Wayland — see Step 2.5)
 lxc exec snap-test-env -- timeout 20 <snap-name>.<app-name>
 
-# Collect AppArmor/SecComp lines
-lxc exec snap-test-env -- journalctl -xe --no-pager | grep -iE "apparmor|seccomp"
+# Raw denials: AppArmor (apparmor="DENIED") and seccomp (audit type=1326)
+lxc exec snap-test-env -- journalctl --since "$T" --no-pager |
+  grep -E 'apparmor="DENIED"|type=1326'
+# Suggested plugs for the same lines
+lxc exec snap-test-env -- sh -c "journalctl --since '$T' --no-pager -o short | timeout 30 snappy-debug"
 ```
 
 ### 3.2 Daemons
 
 ```bash
-# Start the service
+T=$(lxc exec snap-test-env -- date '+%Y-%m-%d %H:%M:%S')
 lxc exec snap-test-env -- snap start <snap-name>.<app-name>
-
-# Stream logs while snappy-debug scans (30 s)
-lxc exec snap-test-env -- journalctl -fu snap.<snap-name>.<app-name> --no-pager &
-lxc exec snap-test-env -- snappy-debug --scan
-
-# Collect denial lines
-lxc exec snap-test-env -- journalctl -xe --no-pager | grep -iE "apparmor|seccomp"
+sleep 30   # let the service run
+lxc exec snap-test-env -- journalctl -u snap.<snap-name>.<app-name> --since "$T" --no-pager | tail -50
+# Then collect denials and suggestions exactly as in §3.1, using the same $T
 ```
 
 ### 3.3 Record each denial
@@ -219,7 +248,10 @@ For every denial captured, record:
 3. **Raw AppArmor line** — for traceability in the summary
 
 Consult `references/denial-to-interface.md` when snappy-debug gives no explicit
-suggestion — it maps common denial patterns to the correct snap interface.
+suggestion — it maps common denial patterns to the correct snap interface. When an app
+fails without any denial (missing files, silent `EACCES`, a hang, a crash at launch), use
+`references/debugging.md` (`snap run --strace`, `--debug-log`, `snap changes`, …) and
+record what it shows in the summary.
 
 ### 3.4 Store-review-only interface detection
 
@@ -427,8 +459,8 @@ denials, and no diagnostic was recorded (including a failed snap option check).
 |---|---|---|
 | `<app-name>` | `<denial or "None">` | `<plug(s) or "None">` |
 
-Always report devmode pass/fail (with any ELF-crash note) and store-review-only interfaces
-required. When `config_check` is non-null, report the snap option check: the key, the
+Always report devmode pass/fail (with any ELF-crash note), store-review-only interfaces
+required, and any declared plug §3.0 couldn't connect. When `config_check` is non-null, report the snap option check: the key, the
 value set, whether it was changed (enum) or re-applied, and whether `snap set` succeeded
 and daemons stayed active, or why the check did not run. In OCI mode, also report: the test environment used and reproducibility status
 (clean / N diffs).
@@ -468,3 +500,4 @@ lxc delete --force snap-test-env
 | `references/denial-to-interface.md` | Maps AppArmor denial patterns to snap interface names |
 | `references/install-and-verify.md` | Devmode install, ELF-crash pattern, `snap try`, store-review-only interface identification |
 | `references/build-environments.md` | Architecture-aware test-environment decision tree (OCI cross-arch) |
+| `references/debugging.md` | Which debugging tool to use for each symptom: strace, launch logs, hooks, libraries, a debugger |
