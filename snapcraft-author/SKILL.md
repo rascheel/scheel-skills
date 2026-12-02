@@ -16,7 +16,7 @@ description: >
 license: "Apache-2.0"
 metadata:
   author: "Canonical"
-  version: "2.4.0"
+  version: "2.5.0"
   summary: "Reads snap-analysis.json and generates snapcraft.yaml, hooks, and a packaging guide, then builds the snap; renders OCI recipes when the analysis has an oci key."
   tags:
     - snap
@@ -399,7 +399,11 @@ isn't explicitly reset; a selective clean is faster and avoids that trap.
 | Error | Fix |
 |---|---|
 | `cannot specify a core 'build-base' alongside a 'base'` | Remove `build-base`; it is only valid with `base: bare` |
-| `layout "..." in an off-limits area` | Remove the layout; off-limits prefixes include `/var/run`, `/run`, `/proc`, `/sys`, `/dev`, `/bin`, `/sbin`, `/lib`, `/usr/bin`, `/usr/sbin`, `/usr/lib`. For pidfiles under `/var/run`, pass `--pidfile $SNAP_DATA/...` to the daemon command instead |
+| `layout "..." in an off-limits area` | The target is in a subtree snapd forbids (`/dev`, `/proc`, `/sys`, `/media`, `/run`, `/var/run`, `/tmp`, `/var/lib/snapd`, `/lib/firmware`, `/usr/lib/firmware`, `/lib/modules`, `/usr/lib/modules`, `/var/snap`, `/home`, `/boot`, `/lost+found`). Remove the layout and point the app at `$SNAP_COMMON`/`$SNAP_DATA` instead; for pidfiles under `/var/run`, pass `--pidfile $SNAP_DATA/...`. `/usr/lib`, `/usr/bin`, `/lib` and `/bin` are **not** off-limits |
+| `layout "..." defines a new top-level directory "/x"` | The target's top-level directory isn't in the base (for example `/nix/store`, `/data/db`), at any depth. Point the app at `$SNAP_COMMON/<path>` or `$SNAP/<path>` |
+| `layout "..." underneath prior layout item "..."` | Two layouts are nested. Keep the outer one, or lay out sibling paths instead |
+| `layout "..." uses invalid bind mount source "...": must start with $SNAP, $SNAP_DATA or $SNAP_COMMON` | Change the source to one of those areas (`$SNAP_USER_DATA`, `$XDG_RUNTIME_DIR` and host paths are not allowed) |
+| `layout "..." source "..." must exist and be a directory` (or `a file`) | Nothing primes the `$SNAP` source path, or it's the wrong kind. Stage it in a part, or switch between `bind` and `bind-file` |
 | `cannot find package <pkg>` in stage-packages | Check the exact package name for the Ubuntu release of `snap.base` (22.04 for core22, 24.04 for core24, 26.04 for core26): `apt-cache search <name>` inside an LXD container of that release, or `packages.ubuntu.com`. Names shift between releases (for example `libgtk-3-0` → `libgtk-3-0t64`, `libgdk-pixbuf2.0-0` → `libgdk-pixbuf-2.0-0`) |
 | Build tool not found (`autoreconf`, `cmake`, etc.) | Add the missing tool to `build-packages` |
 | Binary not found at expected path after install | Check `make install` destination with `DESTDIR=/tmp/test make install && find /tmp/test` and adjust the `command:` path accordingly |

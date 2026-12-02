@@ -222,8 +222,12 @@ Is the path's content shipped inside the snap image (rootfs)?
 which warns and skips any forbidden target rather than failing):
 
 1. Is the target in the explicit denylist?  → **forbidden**, investigate workaround.
-2. Is the target a direct child of `/` (one path component)?  → **forbidden**, investigate workaround.
-3. Both checks pass → layout is valid.
+2. Is the target's top-level directory one snapd doesn't allow (for example `/nix/store`,
+   `/data/db`, at any depth), or is it a whole top-level directory?  → **forbidden**,
+   investigate workaround.
+3. Is it nested with another layout, or does its source fall outside `$SNAP`,
+   `$SNAP_DATA` and `$SNAP_COMMON`?  → **forbidden**.
+4. All checks pass → layout is valid.
 
 Forbidden paths are reported by the script as WARNINGs; the user should
 address them manually based on how the application exposes configuration.
@@ -237,7 +241,7 @@ address them manually based on how the application exposes configuration.
 | `/etc/<app>/` config (RW) | Operator-configured | `layout: /etc/<app>: bind: $SNAP_COMMON/etc/<app>` | ✅ |
 | `/var/lib/<app>/` | Application state DB | `layout: /var/lib/<app>: bind: $SNAP_COMMON/<app>` | ✅ |
 | `/etc/myapp/certs/` | TLS certs exposed via deeper path | `layout: /etc/myapp/certs: bind: $SNAP_COMMON/certs` | ✅ |
-| `/<name>/` (one component) | Any root-level custom dir | Forbidden — investigate env-var override or build-time patching | ❌ root-level |
+| `/<name>/...` (any depth) | A custom top-level dir, e.g. `/nix/store`, `/data/db`, `/certs` | Forbidden — snapd won't create a new top-level directory; investigate env-var override or build-time patching | ❌ new top-level dir |
 | `/run/<app>/` | Runtime socket / PID file | Forbidden — `/run` is in denylist | ❌ denylist |
 | `/tmp/<app>/` | Temporary scratch | Forbidden — `/tmp` is in denylist | ❌ denylist |
 

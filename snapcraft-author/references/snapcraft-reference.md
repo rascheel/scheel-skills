@@ -210,8 +210,39 @@ parts:
 
 Use layouts when an app hardcodes paths that are inaccessible under strict confinement.
 
-**Off-limits paths — layouts are rejected for these prefixes:**
-`/var/run`, `/run`, `/proc`, `/sys`, `/dev`, `/boot`, `/lib`, `/lib64`, `/bin`, `/sbin`, `/usr/bin`, `/usr/sbin`, `/usr/lib`. Do not attempt to layout files under these paths — snap will refuse to pack. For pidfiles under `/var/run`, omit the layout entirely and pass an explicit `--pidfile $SNAP_DATA/...` flag to the daemon command instead.
+**snapd's rules.** A layout breaking any of these is rejected:
+
+| # | Rule | Example rejected |
+|---|---|---|
+| 1 | The target is not in or under `/dev`, `/proc`, `/sys`, `/media`, `/run`, `/var/run`, `/tmp`, `/var/lib/snapd`, `/lib/firmware`, `/usr/lib/firmware`, `/lib/modules`, `/usr/lib/modules`, `/var/snap`, `/home`, `/boot` or `/lost+found` | `/run/myapp`, `/tmp/myapp`, `/home/root` |
+| 2 | The target's top-level directory already exists in the base: `bin`, `etc`, `lib`, `lib64`, `meta`, `mnt`, `opt`, `root`, `sbin`, `snap`, `srv`, `usr`, `var` or `writable`. This applies **at any depth**: a layout can't create a new top-level directory | `/nix/store`, `/data/db`, `/docker-entrypoint-initdb.d` |
+| 3 | The target is not under another snap's `/snap/<name>` | `/snap/other-snap/current/lib` |
+| 4 | The target is not under another layout's target | `/usr/share/myapp/data` when `/usr/share/myapp` is laid out |
+| 5 | `bind`, `bind-file` and `symlink` sources start with `$SNAP`, `$SNAP_DATA` or `$SNAP_COMMON` | `bind: $XDG_RUNTIME_DIR/x`, `bind: $SNAP_USER_DATA/x`, `bind: /opt/host` |
+| 6 | Each entry uses exactly one of `bind` (directory), `bind-file` (file), `symlink`, or `type: tmpfs` | an entry with both `bind` and `symlink` |
+| 7 | A `$SNAP` source exists in the built snap, as a directory for `bind` and a file for `bind-file` | `bind: $SNAP/usr/share/x` when nothing primes `usr/share/x` |
+
+**Allowed:** everything else, including `/usr/lib/<triplet>/<dir>`, `/usr/bin/<tool>`,
+`/lib/...`, `/bin/...`, `/etc/<app>`, `/var/lib/<app>`, `/usr/share/<app>` and `/opt/<app>`.
+
+**The skills' own extra rule:** don't lay out a whole top-level directory (`/opt`, `/usr`,
+`/etc`). snapd allows it, but it hides the base's copy. Lay out the subdirectory the app
+needs instead.
+
+**When the errors show up:** current snapd checks rules 1–7 during `snap pack`, which
+`snapcraft pack` runs, so a bad layout fails the build. Older snapd versions may only
+fail at install or first run, with a `snap-confine` "cannot create layout" error.
+
+Source: snapd `snap/validate.go` (`layoutRejectionList`, `ValidateLayoutAll`,
+`ValidateLayout`) and `snap/pack/pack.go` (`validateLayoutPaths`), checked at `master`
+`b7574cf` (2026-10-15). `scripts/patch_snapcraft.py` enforces rules 1–5 and the extra rule.
+
+**For a rejected path,** point the app somewhere else rather than laying it out: an env
+var, a CLI flag or a config entry pointing at `$SNAP_COMMON/<path>` (writable) or
+`$SNAP/<path>` (read-only). For pidfiles under `/var/run`, pass
+`--pidfile $SNAP_DATA/...`. For sockets or scratch space under `/run` or `/tmp`, use
+`$XDG_RUNTIME_DIR` or `$SNAP_DATA` directly in the app's config, because `/tmp` is
+already private to the snap.
 
 ```yaml
 layout:
@@ -221,8 +252,14 @@ layout:
     bind: $SNAP_DATA/var/lib/my-app
   /usr/share/my-app:
     bind: $SNAP/usr/share/my-app    # read-only from snap package
-  /tmp/my-app:
-    bind: $XDG_RUNTIME_DIR/my-app   # ephemeral
+  /usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR/my-plugins:
+    bind: $SNAP/usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR/my-plugins   # /usr/lib is allowed
+  /etc/my-app/my-app.conf:
+    bind-file: $SNAP_DATA/etc/my-app.conf   # a single file
+  /var/cache/my-app:
+    type: tmpfs                     # ephemeral, private to the snap
+  /usr/bin/xkbcomp:
+    symlink: $SNAP/usr/bin/xkbcomp
 ```
 
 **Path variables:**
